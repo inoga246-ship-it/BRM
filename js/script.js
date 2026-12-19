@@ -1273,10 +1273,17 @@ function getViewRange(targetDistance) {
   return [start, end];
 }
 
+let lastGraphRenderKey = "";
 function renderGraphScale(targetDistance) {
   if (!targetDistance || targetDistance <= 0) return;
 
   const [viewStart, viewEnd] = getViewRange(targetDistance);
+  // 毎秒の再描画を避ける（電池対策）：表示内容が変わった時だけ描き直す
+  const renderKey = [targetDistance.toFixed(2), viewStart.toFixed(2), viewEnd.toFixed(2),
+    pcDisplayIdx, shopDisplayIdx, shopToggle.checked, globalPCList.length, globalShopList.length,
+    gpxTrackPoints.length, pcInput.value.length, shopInput.value.length].join("|");
+  if (renderKey === lastGraphRenderKey) return;
+  lastGraphRenderKey = renderKey;
   const viewSpan = viewEnd - viewStart;
 
   // START/GOALラベルは横ずれなし（左端=0%・右端=100%）なので、
