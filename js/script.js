@@ -200,68 +200,161 @@ function applyLayout(mode) {
 layoutSelect.addEventListener("change", () => applyLayout(layoutSelect.value));
 applyLayout(currentLayout);
 
-// 長押し（約0.45秒）でドラッグ開始。入力欄・ボタン上では開始しない。
+// 長押しで浮いてドラッグ移動／その場で離すとサイズ編集モード
 (function initBlockDrag() {
+  // --- ブロックごとのサイズ（zoom倍率） ---
+  let blockScales = {};
+  try { blockScales = JSON.parse(localStorage.getItem("blockScales") || "{}"); } catch (e) { blockScales = {}; }
+  function applyScales() {
+    blocksContainer.querySelectorAll(".block").forEach(b => {
+      const sc = blockScales[b.dataset.block] || 1;
+      b.style.zoom = sc;
+      const val = b.querySelector(".size-val");
+      if (val) val.innerText = Math.round(sc * 100) + "%";
+    });
+  }
+  blocksContainer.querySelectorAll(".block").forEach(b => {
+    const ctrl = document.createElement("div");
+    ctrl.className = "size-ctrl";
+    ctrl.innerHTML = '<button type="button" data-d="-0.1">−</button><span class="size-val">100%</span><button type="button" data-d="0.1">＋</button>';
+    ctrl.addEventListener("pointerdown", e => e.stopPropagation());
+    ctrl.querySelectorAll("button").forEach(btn => {
+      btn.addEventListener("click", e => {
+        e.stopPropagation();
+        const name = b.dataset.block;
+        const next = Math.min(1.5, Math.max(0.7, Math.round(((blockScales[name] || 1) + parseFloat(btn.dataset.d)) * 10) / 10));
+        blockScales[name] = next;
+        localStorage.setItem("blockScales", JSON.stringify(blockScales));
+        applyScales();
+      });
+    });
+    b.appendChild(ctrl);
+  });
+  applyScales();
+  window.__applyBlockScales = () => {
+    try { blockScales = JSON.parse(localStorage.getItem("blockScales") || "{}"); } catch (e) { blockScales = {}; }
+    applyScales();
+  };
+
+  // --- 編集モードの完了バー ---
+  const editBar = document.createElement("div");
+  editBar.id = "editBar";
+  editBar.innerHTML = '<span>−／＋で各ブロックの大きさを変更</span><button type="button" id="editDoneBtn">完了</button>';
+  document.body.appendChild(editBar);
+  editBar.querySelector("#editDoneBtn").addEventListener("click", () => {
+    document.body.classList.remove("editing");
+  });
+  window.__enterEditMode = () => document.body.classList.add("editing");
+
+  // --- 長押しドラッグ ---
   let pressTimer = null;
+  let pressBlock = null;
   let dragEl = null;
   let placeholder = null;
-  let startX = 0, startY = 0, offsetX = 0, offsetY = 0;
+  let startX = 0, startY = 0, lastY = 0, offsetX = 0, offsetY = 0;
+  let movedDist = 0;
+  let scrolling = false;
   let suppressClick = false;
 
+  function lift(block, clientX, clientY) {
+    dragEl = block;
+    movedDist = 0;
+    const rect = block.getBoundingClientRect();
+    offsetX = clientX - rect.left;
+    offsetY = clientY - rect.top;
+    placeholder = document.createElement("div");
+    placeholder.className = "drag-placeholder";
+    placeholder.style.height = rect.height + "px";
+    block.parentNode.insertBefore(placeholder, block);
+    block.classList.add("dragging", "lifted");
+    block.style.position = "fixed";
+    block.style.left = rect.left + "px";
+    block.style.top = rect.top + "px";
+    block.style.width = rect.width + "px";
+    block.style.margin = "0";
+    document.body.classList.add("block-dragging");
+    if (navigator.vibrate) navigator.vibrate(30);
+  }
+
+  function movePlaceholder(clientX, clientY) {
+    const siblings = [...blocksContainer.querySelectorAll(".block:not(.dragging)")];
+    let target = null;
+    for (const sib of siblings) {
+      const r = sib.getBoundingClientRect();
+      const midY = r.top + r.height / 2;
+      const isHalf = r.width < blocksContainer.clientWidth * 0.6;
+      const before = clientY < midY - (isHalf ? r.height / 4 : 0) ||
+        (isHalf && Math.abs(clientY - midY) <= r.height / 2 && clientX < r.left + r.width / 2);
+      if (before) { target = sib; break; }
+    }
+    const currentNext = placeholder.nextElementSibling === dragEl
+      ? placeholder.nextElementSibling.nextElementSibling
+      : placeholder.nextElementSibling;
+    if (target === currentNext) return;
+    // FLIP: 他ブロックが滑らかにずれる
+    const beforeRects = new Map(siblings.map(el => [el, el.getBoundingClientRect()]));
+    if (target) blocksContainer.insertBefore(placeholder, target);
+    else blocksContainer.appendChild(placeholder);
+    siblings.forEach(el => {
+      const a = beforeRects.get(el);
+      const b = el.getBoundingClientRect();
+      const dx = a.left - b.left, dy = a.top - b.top;
+      if (dx || dy) {
+        el.classList.remove("shift-anim");
+        el.style.transform = `translate(${dx}px, ${dy}px)`;
+        requestAnimationFrame(() => {
+          el.classList.add("shift-anim");
+          el.style.transform = "";
+          setTimeout(() => el.classList.remove("shift-anim"), 240);
+        });
+      }
+    });
+  }
+
   blocksContainer.addEventListener("pointerdown", (e) => {
-    if (e.target.closest("input, button, select, textarea, a")) return;
+    if (e.target.closest("input, button, select, textarea, a, .size-ctrl")) return;
     const block = e.target.closest(".block");
     if (!block) return;
-    startX = e.clientX; startY = e.clientY;
+    pressBlock = block;
+    startX = lastY = e.clientX; startY = lastY = e.clientY;
+    lastY = e.clientY;
+    scrolling = false;
     pressTimer = setTimeout(() => {
-      dragEl = block;
-      const rect = block.getBoundingClientRect();
-      offsetX = e.clientX - rect.left;
-      offsetY = e.clientY - rect.top;
-      placeholder = document.createElement("div");
-      placeholder.className = "drag-placeholder";
-      placeholder.style.height = rect.height + "px";
-      block.parentNode.insertBefore(placeholder, block);
-      block.classList.add("dragging");
-      block.style.position = "fixed";
-      block.style.left = rect.left + "px";
-      block.style.top = rect.top + "px";
-      block.style.width = rect.width + "px";
-      block.style.margin = "0";
-      document.body.classList.add("block-dragging");
-      if (navigator.vibrate) navigator.vibrate(30);
-    }, 450);
+      pressTimer = null;
+      lift(block, startX, startY);
+    }, 380);
   });
 
   window.addEventListener("pointermove", (e) => {
-    if (pressTimer && !dragEl && Math.hypot(e.clientX - startX, e.clientY - startY) > 12) {
+    if (dragEl) {
+      e.preventDefault();
+      movedDist = Math.max(movedDist, Math.hypot(e.clientX - startX, e.clientY - startY));
+      dragEl.style.left = (e.clientX - offsetX) + "px";
+      dragEl.style.top = (e.clientY - offsetY) + "px";
+      movePlaceholder(e.clientX, e.clientY);
+      return;
+    }
+    if (!pressBlock) return;
+    if (pressTimer && Math.hypot(e.clientX - startX, e.clientY - startY) > 14) {
       clearTimeout(pressTimer); pressTimer = null;
+      scrolling = true;
     }
-    if (!dragEl) return;
-    e.preventDefault();
-    dragEl.style.left = (e.clientX - offsetX) + "px";
-    dragEl.style.top = (e.clientY - offsetY) + "px";
-    const siblings = [...blocksContainer.querySelectorAll(".block:not(.dragging)")];
-    let inserted = false;
-    for (const sib of siblings) {
-      const r = sib.getBoundingClientRect();
-      const before = (e.clientY < r.top + r.height / 2) ||
-        (Math.abs(e.clientY - (r.top + r.height / 2)) < r.height / 2 && e.clientX < r.left + r.width / 2 && r.width < blocksContainer.clientWidth * 0.6);
-      if (before) {
-        blocksContainer.insertBefore(placeholder, sib);
-        inserted = true;
-        break;
-      }
+    if (scrolling) {
+      // touch-action:none の代わりに手動スクロール
+      window.scrollBy(0, lastY - e.clientY);
+      lastY = e.clientY;
     }
-    if (!inserted) blocksContainer.appendChild(placeholder);
   }, { passive: false });
 
-  function endDrag() {
+  function endPress() {
     if (pressTimer) { clearTimeout(pressTimer); pressTimer = null; }
+    pressBlock = null;
+    scrolling = false;
     if (!dragEl) return;
+    const wasTap = movedDist < 10;
     blocksContainer.insertBefore(dragEl, placeholder);
     placeholder.remove(); placeholder = null;
-    dragEl.classList.remove("dragging");
+    dragEl.classList.remove("dragging", "lifted");
     dragEl.style.position = ""; dragEl.style.left = ""; dragEl.style.top = "";
     dragEl.style.width = ""; dragEl.style.margin = "";
     document.body.classList.remove("block-dragging");
@@ -270,13 +363,13 @@ applyLayout(currentLayout);
     dragEl = null;
     suppressClick = true;
     setTimeout(() => { suppressClick = false; }, 300);
+    if (wasTap) document.body.classList.add("editing");
   }
-  window.addEventListener("pointerup", endDrag);
-  window.addEventListener("pointercancel", endDrag);
+  window.addEventListener("pointerup", endPress);
+  window.addEventListener("pointercancel", endPress);
   blocksContainer.addEventListener("click", (e) => {
     if (suppressClick) { e.stopPropagation(); e.preventDefault(); }
   }, true);
-  // 長押し時のコンテキストメニュー抑止
   blocksContainer.addEventListener("contextmenu", (e) => {
     if (!e.target.closest("input, textarea")) e.preventDefault();
   });
@@ -938,7 +1031,7 @@ deleteBtn.addEventListener("click", () => {
   }
 });
 
-const BACKUP_KEYS = ["startTime", "brm", "distance", "pcList3", "shopList3", "customBRMDataSets3", "shopToggleState", "mapDblClickState", "convenienceBtnState", "autoGpsState", "eleCalcVersion", "layoutMode", "blockOrder_a", "blockOrder_b", "blockOrder_c", "blockOrder_current", "pcArrivalSpeed", "gpxTrackPoints"];
+const BACKUP_KEYS = ["startTime", "brm", "distance", "pcList3", "shopList3", "customBRMDataSets3", "shopToggleState", "mapDblClickState", "convenienceBtnState", "autoGpsState", "eleCalcVersion", "layoutMode", "blockOrder_a", "blockOrder_b", "blockOrder_c", "blockOrder_current", "pcArrivalSpeed", "blockScales", "gpxTrackPoints"];
 
 exportBtn.addEventListener("click", () => {
   const backupData = {};
@@ -998,6 +1091,7 @@ importFileInput.addEventListener("change", (e) => {
 
       autoGpsToggle.checked = localStorage.getItem("autoGpsState") !== "false";
       applyLayout(localStorage.getItem("layoutMode") || "a");
+      if (window.__applyBlockScales) window.__applyBlockScales();
       const convState = localStorage.getItem("convenienceBtnState");
       convenienceBtnToggle.checked = convState !== "false";
       convenienceBtnWrapper.style.display = convenienceBtnToggle.checked ? "block" : "none";
@@ -1332,8 +1426,8 @@ resetBtn.addEventListener("click", () => {
     gpsLastMatchedDist = null;
     localStorage.removeItem("startTime"); localStorage.removeItem("distance"); localStorage.removeItem("pcList3"); localStorage.removeItem("shopList3");
     localStorage.removeItem("convenienceBtnState"); localStorage.removeItem("autoGpsState"); localStorage.removeItem("gpxTrackPoints");
-    ["layoutMode", "blockOrder_a", "blockOrder_b", "blockOrder_c", "blockOrder_current", "pcArrivalSpeed", "eleCalcVersion"].forEach(k => localStorage.removeItem(k));
-    pcArrivalSpeedKmh = 17; applyLayout("a");
+    ["layoutMode", "blockOrder_a", "blockOrder_b", "blockOrder_c", "blockOrder_current", "pcArrivalSpeed", "blockScales", "eleCalcVersion"].forEach(k => localStorage.removeItem(k));
+    pcArrivalSpeedKmh = 17; applyLayout("a"); if (window.__applyBlockScales) window.__applyBlockScales();
     autoGpsToggle.checked = true;
     gpxTrackPoints = [];
     startTime.value = ""; distance.value = ""; pcInput.value = ""; shopInput.value = ""; saveName.value = ""; tempDistanceValue = ""; graphBar.style.width = "0%";

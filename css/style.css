@@ -967,3 +967,68 @@ body.layout-current .a-tile[data-tile="currentTime"] { display: none; }
 }
 body.layout-c .drag-placeholder { flex-basis: calc(50% - 4px); }
 body.block-dragging { overflow: hidden; }
+
+/* ===== 枠からはみ出さない調整 ===== */
+.block { touch-action: none; }
+.block .card { overflow: hidden; }
+.a-stats-row .a-tile { overflow: hidden; }
+.a-stats-row .value {
+  white-space: normal; overflow-wrap: anywhere; line-height: 1.25;
+  font-size: clamp(14px, 4.6vw, 19px);
+}
+.a-stats-row .title { white-space: normal; line-height: 1.2; }
+.saving-card .big-value { white-space: nowrap; }
+body.layout-a .saving-card .big-value { font-size: clamp(32px, 11vw, 46px); }
+body.layout-b .saving-card .big-value { font-size: clamp(18px, 6vw, 24px); }
+body.layout-c .saving-card .big-value { font-size: clamp(17px, 5.6vw, 24px); }
+body.layout-current .saving-card .big-value { font-size: clamp(24px, 8.5vw, 34px); }
+body.layout-a .a-pc-main .pc-distance-display { font-size: clamp(28px, 10vw, 40px) !important; }
+body.layout-b .a-pc-main .pc-distance-display { font-size: clamp(30px, 11vw, 44px) !important; }
+.a-arrival-time { font-size: clamp(20px, 6.5vw, 26px); white-space: nowrap; }
+.a-distance-row #distance { font-size: clamp(20px, 7vw, 28px); }
+.speed-td { white-space: nowrap; font-size: clamp(11px, 3.6vw, 13px); }
+body.layout-b .speed-td { font-size: clamp(14px, 4.8vw, 18px); }
+
+/* 従来表示：数値タイルは3列×2行、ラベルと値を2行で表示 */
+body.layout-current .a-stats-row { display: grid; grid-template-columns: repeat(3, 1fr); }
+body.layout-current .a-stats-row .a-tile { padding: 8px 2px; }
+body.layout-current .a-stats-row .title { font-size: 11px; }
+body.layout-current .a-stats-row .value { font-size: clamp(13px, 4.2vw, 16px); }
+
+/* 長押しドラッグ：浮いて追従 */
+.block.dragging {
+  transform: scale(1.03);
+  transition: none;
+}
+.block.lifted .card, .block.lifted .a-stats-row {
+  outline: 2px solid #00d2ff; border-radius: 12px;
+  box-shadow: 0 14px 28px rgba(0,0,0,0.65);
+}
+.block { transition: transform 0.15s ease; }
+.block.shift-anim { transition: transform 0.22s ease; }
+
+/* 編集モード（サイズ変更） */
+#editBar {
+  display: none; position: fixed; left: 50%; transform: translateX(-50%);
+  bottom: 18px; z-index: 120; gap: 10px; align-items: center;
+  background: rgba(13,18,28,0.96); border: 1px solid #00d2ff; border-radius: 99px;
+  padding: 8px 10px 8px 18px; box-shadow: 0 10px 24px rgba(0,0,0,0.6);
+  font-size: 13px; color: #cbd5e1; white-space: nowrap;
+}
+body.editing #editBar { display: flex; }
+#editDoneBtn {
+  background: #00d2ff; color: #04121a; border: none; border-radius: 99px;
+  font-weight: bold; font-size: 14px; padding: 8px 20px; cursor: pointer;
+}
+.size-ctrl {
+  display: none; position: absolute; top: 6px; right: 6px; z-index: 60;
+  gap: 4px; align-items: center;
+  background: rgba(13,18,28,0.92); border: 1px solid #334155; border-radius: 99px; padding: 3px;
+}
+body.editing .size-ctrl { display: flex; }
+.size-ctrl button {
+  width: 30px; height: 30px; border-radius: 50%; border: 1px solid #334155;
+  background: #1c2434; color: #f1f5f9; font-size: 17px; line-height: 1; cursor: pointer;
+}
+.size-ctrl .size-val { font-size: 11px; color: #8b94a7; min-width: 34px; text-align: center; }
+body.editing .block .card, body.editing .block .a-stats-row { outline: 1px dashed #334155; border-radius: 12px; }
