@@ -14,7 +14,6 @@ const shopCard = document.getElementById("shopCard");
 const convenienceBtnToggle = document.getElementById("convenienceBtnToggle");
 const convenienceBtnWrapper = document.getElementById("convenienceBtnWrapper");
 const convenienceBtn = document.getElementById("convenienceBtn");
-const topRowGrid = document.getElementById("topRowGrid");
 
 const helpTrigger = document.getElementById("helpTrigger");
 const helpModal = document.getElementById("helpModal");
@@ -23,12 +22,12 @@ const modalCloseBtn = document.getElementById("modalCloseBtn");
 const pcPrevBtn = document.getElementById("pcPrevBtn");
 const pcNextBtn = document.getElementById("pcNextBtn");
 const pcRemainDist = document.getElementById("pcRemainDist");
-const pcTitleRow = document.getElementById("pcTitleRow");
+const pcTitleRow = document.getElementById("pcLabel");
 
 const shopPrevBtn = document.getElementById("shopPrevBtn");
 const shopNextBtn = document.getElementById("shopNextBtn");
 const shopRemainDist = document.getElementById("shopRemainDist");
-const shopTitleRow = document.getElementById("shopTitleRow");
+const shopTitleRow = document.getElementById("shopLabel");
 
 const graphBar = document.getElementById("graphBar");
 const graphScale = document.getElementById("graphScale");
@@ -156,11 +155,9 @@ const savedConvenienceBtnState = localStorage.getItem("convenienceBtnState");
 if (savedConvenienceBtnState === "false") {
   convenienceBtnToggle.checked = false;
   convenienceBtnWrapper.style.display = "none";
-  topRowGrid.classList.add("convenience-off");
 } else {
   convenienceBtnToggle.checked = true;
   convenienceBtnWrapper.style.display = "block";
-  topRowGrid.classList.remove("convenience-off");
 }
 
 // 表示時に現在距離を自動取得する設定（デフォルトON）
@@ -169,6 +166,121 @@ autoGpsToggle.addEventListener("change", () => {
   localStorage.setItem("autoGpsState", autoGpsToggle.checked);
   if (autoGpsToggle.checked) maybeAutoFetchGpsDistance(true);
 });
+
+// ===== 画面レイアウト切替（A/B/C/従来）と長押し並び替え =====
+const layoutSelect = document.getElementById("layoutSelect");
+const blocksContainer = document.getElementById("blocks");
+const LAYOUT_DEFAULT_ORDER = {
+  a: ["saving", "pc", "distance", "shop", "profile", "stats"],
+  b: ["saving", "pc", "shop", "profile", "distance", "stats"],
+  c: ["profile", "saving", "pc", "stats", "distance", "shop"],
+  current: ["distance", "profile", "pc", "shop", "stats", "saving"]
+};
+let currentLayout = localStorage.getItem("layoutMode") || "a";
+if (!LAYOUT_DEFAULT_ORDER[currentLayout]) currentLayout = "a";
+
+function applyBlockOrder(order) {
+  const blocks = {};
+  blocksContainer.querySelectorAll(".block").forEach(b => { blocks[b.dataset.block] = b; });
+  order.forEach(name => { if (blocks[name]) blocksContainer.appendChild(blocks[name]); });
+  // 順序に無いブロックは末尾へ
+  Object.keys(blocks).forEach(name => { if (!order.includes(name)) blocksContainer.appendChild(blocks[name]); });
+}
+
+function applyLayout(mode) {
+  currentLayout = LAYOUT_DEFAULT_ORDER[mode] ? mode : "a";
+  document.body.classList.remove("layout-a", "layout-b", "layout-c", "layout-current");
+  document.body.classList.add("layout-" + currentLayout);
+  layoutSelect.value = currentLayout;
+  localStorage.setItem("layoutMode", currentLayout);
+  let order = null;
+  try { order = JSON.parse(localStorage.getItem("blockOrder_" + currentLayout) || "null"); } catch (e) { order = null; }
+  applyBlockOrder(Array.isArray(order) && order.length ? order : LAYOUT_DEFAULT_ORDER[currentLayout]);
+}
+layoutSelect.addEventListener("change", () => applyLayout(layoutSelect.value));
+applyLayout(currentLayout);
+
+// 長押し（約0.45秒）でドラッグ開始。入力欄・ボタン上では開始しない。
+(function initBlockDrag() {
+  let pressTimer = null;
+  let dragEl = null;
+  let placeholder = null;
+  let startX = 0, startY = 0, offsetX = 0, offsetY = 0;
+  let suppressClick = false;
+
+  blocksContainer.addEventListener("pointerdown", (e) => {
+    if (e.target.closest("input, button, select, textarea, a")) return;
+    const block = e.target.closest(".block");
+    if (!block) return;
+    startX = e.clientX; startY = e.clientY;
+    pressTimer = setTimeout(() => {
+      dragEl = block;
+      const rect = block.getBoundingClientRect();
+      offsetX = e.clientX - rect.left;
+      offsetY = e.clientY - rect.top;
+      placeholder = document.createElement("div");
+      placeholder.className = "drag-placeholder";
+      placeholder.style.height = rect.height + "px";
+      block.parentNode.insertBefore(placeholder, block);
+      block.classList.add("dragging");
+      block.style.position = "fixed";
+      block.style.left = rect.left + "px";
+      block.style.top = rect.top + "px";
+      block.style.width = rect.width + "px";
+      block.style.margin = "0";
+      document.body.classList.add("block-dragging");
+      if (navigator.vibrate) navigator.vibrate(30);
+    }, 450);
+  });
+
+  window.addEventListener("pointermove", (e) => {
+    if (pressTimer && !dragEl && Math.hypot(e.clientX - startX, e.clientY - startY) > 12) {
+      clearTimeout(pressTimer); pressTimer = null;
+    }
+    if (!dragEl) return;
+    e.preventDefault();
+    dragEl.style.left = (e.clientX - offsetX) + "px";
+    dragEl.style.top = (e.clientY - offsetY) + "px";
+    const siblings = [...blocksContainer.querySelectorAll(".block:not(.dragging)")];
+    let inserted = false;
+    for (const sib of siblings) {
+      const r = sib.getBoundingClientRect();
+      const before = (e.clientY < r.top + r.height / 2) ||
+        (Math.abs(e.clientY - (r.top + r.height / 2)) < r.height / 2 && e.clientX < r.left + r.width / 2 && r.width < blocksContainer.clientWidth * 0.6);
+      if (before) {
+        blocksContainer.insertBefore(placeholder, sib);
+        inserted = true;
+        break;
+      }
+    }
+    if (!inserted) blocksContainer.appendChild(placeholder);
+  }, { passive: false });
+
+  function endDrag() {
+    if (pressTimer) { clearTimeout(pressTimer); pressTimer = null; }
+    if (!dragEl) return;
+    blocksContainer.insertBefore(dragEl, placeholder);
+    placeholder.remove(); placeholder = null;
+    dragEl.classList.remove("dragging");
+    dragEl.style.position = ""; dragEl.style.left = ""; dragEl.style.top = "";
+    dragEl.style.width = ""; dragEl.style.margin = "";
+    document.body.classList.remove("block-dragging");
+    const order = [...blocksContainer.querySelectorAll(".block")].map(b => b.dataset.block);
+    localStorage.setItem("blockOrder_" + currentLayout, JSON.stringify(order));
+    dragEl = null;
+    suppressClick = true;
+    setTimeout(() => { suppressClick = false; }, 300);
+  }
+  window.addEventListener("pointerup", endDrag);
+  window.addEventListener("pointercancel", endDrag);
+  blocksContainer.addEventListener("click", (e) => {
+    if (suppressClick) { e.stopPropagation(); e.preventDefault(); }
+  }, true);
+  // 長押し時のコンテキストメニュー抑止
+  blocksContainer.addEventListener("contextmenu", (e) => {
+    if (!e.target.closest("input, textarea")) e.preventDefault();
+  });
+})();
 
 menuTrigger.addEventListener("click", () => menuContent.classList.add("open"));
 menuCloseBtn.addEventListener("click", () => menuContent.classList.remove("open"));
@@ -197,11 +309,9 @@ convenienceBtnToggle.addEventListener("change", () => {
   localStorage.setItem("convenienceBtnState", convenienceBtnToggle.checked);
   if (convenienceBtnToggle.checked) {
     convenienceBtnWrapper.style.display = "block";
-    topRowGrid.classList.remove("convenience-off");
-  } else {
+    } else {
     convenienceBtnWrapper.style.display = "none";
-    topRowGrid.classList.add("convenience-off");
-  }
+    }
 });
 
 distance.addEventListener("focus", () => { tempDistanceValue = distance.value; distance.value = ""; });
@@ -828,7 +938,7 @@ deleteBtn.addEventListener("click", () => {
   }
 });
 
-const BACKUP_KEYS = ["startTime", "brm", "distance", "pcList3", "shopList3", "customBRMDataSets3", "shopToggleState", "mapDblClickState", "convenienceBtnState", "autoGpsState", "eleCalcVersion", "gpxTrackPoints"];
+const BACKUP_KEYS = ["startTime", "brm", "distance", "pcList3", "shopList3", "customBRMDataSets3", "shopToggleState", "mapDblClickState", "convenienceBtnState", "autoGpsState", "eleCalcVersion", "layoutMode", "blockOrder_a", "blockOrder_b", "blockOrder_c", "blockOrder_current", "pcArrivalSpeed", "gpxTrackPoints"];
 
 exportBtn.addEventListener("click", () => {
   const backupData = {};
@@ -887,10 +997,10 @@ importFileInput.addEventListener("change", (e) => {
       mapDblClickToggle.checked = dblClickState !== "false";
 
       autoGpsToggle.checked = localStorage.getItem("autoGpsState") !== "false";
+      applyLayout(localStorage.getItem("layoutMode") || "a");
       const convState = localStorage.getItem("convenienceBtnState");
       convenienceBtnToggle.checked = convState !== "false";
       convenienceBtnWrapper.style.display = convenienceBtnToggle.checked ? "block" : "none";
-      topRowGrid.classList.toggle("convenience-off", !convenienceBtnToggle.checked);
 
       isPcUserNavigating = false; isShopUserNavigating = false;
       loadSavedListsDropdown();
@@ -903,6 +1013,15 @@ importFileInput.addEventListener("change", (e) => {
     }
   };
   reader.readAsText(file);
+});
+
+let pcArrivalSpeedKmh = parseInt(localStorage.getItem("pcArrivalSpeed") || "17", 10);
+if (![15,16,17,18,19,20].includes(pcArrivalSpeedKmh)) pcArrivalSpeedKmh = 17;
+document.getElementById("pcArrivalBox").addEventListener("click", () => {
+  const speeds = [15, 16, 17, 18, 19, 20];
+  pcArrivalSpeedKmh = speeds[(speeds.indexOf(pcArrivalSpeedKmh) + 1) % speeds.length];
+  localStorage.setItem("pcArrivalSpeed", String(pcArrivalSpeedKmh));
+  updateDisplayOnly();
 });
 
 pcPrevBtn.addEventListener("click", () => { if (globalPCList.length === 0) return; if (pcDisplayIdx > 0) { isPcUserNavigating = true; pcDisplayIdx--; renderGraphScale(getCourseDistance()); updateDisplayOnly(); } });
@@ -943,8 +1062,13 @@ function updateDisplayOnly() {
       const el = document.getElementById("pc_sp" + speed);
       if (startReady) { el.innerText = formatArrivalDate(new Date(start.getTime() + (selectedPC.dist / speed) * 3600000), startTime.value); } else { el.innerText = "--:--"; }
     });
+    document.getElementById("pcArrivalSpeed").innerText = pcArrivalSpeedKmh;
+    document.getElementById("pcArrivalTime").innerText = startReady
+      ? formatArrivalDate(new Date(start.getTime() + (selectedPC.dist / pcArrivalSpeedKmh) * 3600000), startTime.value)
+      : "--:--";
   } else {
     document.getElementById("pcLabel").innerText = "次: ゴール"; pcRemainDist.innerHTML = '残り 0.0 km<span class="ele-small">獲得標高 --m</span>'; ["15","16","17","18","19","20"].forEach(s => document.getElementById("pc_sp" + s).innerText = "--:--");
+    document.getElementById("pcArrivalTime").innerText = "--:--";
   }
 
   if (shopToggle.checked && globalShopList.length > 0 && shopDisplayIdx !== -1) {
@@ -1163,6 +1287,17 @@ function update(isDistanceOrInputChanged = false) {
   shopAutoTrackIdx = detectedShopIdx; if (isDistanceOrInputChanged || !isShopUserNavigating || shopDisplayIdx === -1 || shopDisplayIdx >= globalShopList.length) { if (isDistanceOrInputChanged) isShopUserNavigating = false; shopDisplayIdx = shopAutoTrackIdx; }
 
   renderGraphScale(targetDistance); updateDisplayOnly();
+  document.getElementById("profileCurrent").innerText = currentDist.toFixed(1);
+  document.getElementById("profileRemain").innerText = Math.max(0, targetDistance - currentDist).toFixed(1);
+  document.getElementById("profileTotal").innerText = targetDistance.toFixed(1);
+  if (startTime.value) {
+    const st = new Date(startTime.value);
+    if (!isNaN(st.getTime())) {
+      const limit = new Date(st.getTime() + limitHours * 3600000);
+      document.getElementById("limitClock").innerText =
+        String(limit.getHours()).padStart(2, '0') + ":" + String(limit.getMinutes()).padStart(2, '0');
+    }
+  }
   const actualInfoEl = document.getElementById("actualDistanceInfo");
   if (actualInfoEl) {
     const { nominalDistance } = getNominalBrm();
@@ -1187,6 +1322,9 @@ function update(isDistanceOrInputChanged = false) {
   const saving = limitHours - (targetDistance / gross); const savSign = saving >= 0 ? "+" : "-"; const savH = Math.floor(Math.abs(saving)); const savM = Math.floor((Math.abs(saving) % 1) * 60);
   let statusIcon = "🔴", statusClass = "big-value red"; if (saving >= 2) { statusIcon = "🟢"; statusClass = "big-value green"; } else if (saving >= 1) { statusIcon = "🟡"; statusClass = "big-value yellow"; }
   const savingElement = document.getElementById("saving"); savingElement.innerText = statusIcon + " " + savSign + savH + "時間" + savM + "分"; savingElement.className = statusClass;
+  document.getElementById("finishSub").innerText = document.getElementById("finish").innerText;
+  document.getElementById("elapsedSub").innerText = document.getElementById("elapsed").innerText;
+  document.getElementById("remainSub").innerText = document.getElementById("remainTime").innerText;
 }
 
 resetBtn.addEventListener("click", () => {
@@ -1194,6 +1332,8 @@ resetBtn.addEventListener("click", () => {
     gpsLastMatchedDist = null;
     localStorage.removeItem("startTime"); localStorage.removeItem("distance"); localStorage.removeItem("pcList3"); localStorage.removeItem("shopList3");
     localStorage.removeItem("convenienceBtnState"); localStorage.removeItem("autoGpsState"); localStorage.removeItem("gpxTrackPoints");
+    ["layoutMode", "blockOrder_a", "blockOrder_b", "blockOrder_c", "blockOrder_current", "pcArrivalSpeed", "eleCalcVersion"].forEach(k => localStorage.removeItem(k));
+    pcArrivalSpeedKmh = 17; applyLayout("a");
     autoGpsToggle.checked = true;
     gpxTrackPoints = [];
     startTime.value = ""; distance.value = ""; pcInput.value = ""; shopInput.value = ""; saveName.value = ""; tempDistanceValue = ""; graphBar.style.width = "0%";
@@ -1201,7 +1341,7 @@ resetBtn.addEventListener("click", () => {
     document.getElementById("saving").className = "big-value"; isPcUserNavigating = false; isShopUserNavigating = false; zoomLevel = 0; zoomPanOffsetKm = 0; menuContent.classList.remove("open");
     loadSavedListsDropdown(); savedListsSelect.selectedIndex = 0; shopToggle.checked = true; localStorage.setItem("shopToggleState", "true");
     document.body.classList.remove("shop-off"); shopCard.style.display = "block"; mapDblClickToggle.checked = true; localStorage.setItem("mapDblClickState", "true");
-    convenienceBtnToggle.checked = true; convenienceBtnWrapper.style.display = "block"; topRowGrid.classList.remove("convenience-off");
+    convenienceBtnToggle.checked = true; convenienceBtnWrapper.style.display = "block";
     update(true); alert("リセットが完了しました。");
   }
 });

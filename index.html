@@ -82,6 +82,19 @@
 
         <div class="menu-section-block">
           <div class="label-toggle-wrapper">
+            <label class="menu-label-inline" style="color: #ffd60a;">🧩 画面レイアウト</label>
+            <select id="layoutSelect" style="width: auto; font-size: 13px; padding: 5px;">
+              <option value="a">A案 一目ダッシュボード</option>
+              <option value="b">B案 次PC中心</option>
+              <option value="c">C案 サイコン風グリッド</option>
+              <option value="current">従来レイアウト</option>
+            </select>
+          </div>
+          <div style="font-size: 11px; color: #94a3b8; margin-top: 4px;">各ブロックは長押しドラッグで並び替えできます（レイアウトごとに保存）</div>
+        </div>
+
+        <div class="menu-section-block">
+          <div class="label-toggle-wrapper">
             <label class="menu-label-inline" style="color: #00d2ff;">① 公式PC・通過チェック リスト登録</label>
             <div style="display: flex; align-items: center; gap: 4px; flex-shrink: 0;">
               <span style="font-size: 11px; color: #94a3b8;">Wクリック地図連動</span>
@@ -196,6 +209,11 @@ PC2, 山城大橋, 68.0km"></textarea>
 
         <h4>5. 表示のカスタマイズ</h4>
         <ul>
+          <li><strong>画面レイアウト:</strong> ☰メニューの「🧩 画面レイアウト」で、A案（一目ダッシュボード）／B案（次PC中心）／C案（サイコン風グリッド）／従来レイアウトを切り替えられます。</li>
+          <li><strong>ブロックの並び替え:</strong> 各ブロック（貯金時間・次PC・現在距離・次休憩・標高プロファイル・数値タイル）を長押しするとドラッグで移動できます。並び順はレイアウトごとに保存されます。</li>
+          <li><strong>到着予想の想定速度:</strong> A案では次PCカード右の到着予想をタップすると、想定速度（15〜20km/h）を切り替えられます。</li>
+        </ul>
+        <ul>
           <li>メニュー内の「② コンビニ…」右側のトグルをOFFにすると、休憩枠が隠れ、残ったPC情報や最下段の<strong>「貯金時間」が自動で大きく拡大表示</strong>され、夜間も見やすくなります。</li>
         </ul>
 
@@ -210,77 +228,103 @@ PC2, 山城大橋, 68.0km"></textarea>
     </div>
   </div>
 
-  <div class="top-row-grid" id="topRowGrid">
-    <div class="slim-card" id="distanceCard">
-      <div class="title">現在距離</div>
-      <div class="distance-input-row">
-        <input type="number" id="distance" step="0.1" inputmode="decimal" style="font-size:25px; color:#00ff66; padding: 2px; text-align: center; background: transparent; font-weight: bold; text-shadow: 0 0 6px rgba(0,255,102,0.3); border:none; flex:1; min-width:0;">
-        <button type="button" id="gpsTrackBtn" title="GPSで現在距離を自動取得">📍</button>
+  <!-- レイアウト切替対応ブロック群：長押しドラッグで並び替え可能 -->
+  <div id="blocks">
+
+    <section class="block" data-block="saving">
+      <div class="card saving-card">
+        <div class="a-label">貯金時間</div>
+        <div class="big-value" id="saving">--</div>
+        <div class="a-sub">完走予想 <span id="finishSub">--</span> ／ 制限 <span id="limitClock">--:--</span></div>
+        <div class="a-sub a-sub-dim">経過 <span id="elapsedSub">--</span> ・ 残り時間 <span id="remainSub">--</span></div>
       </div>
-    </div>
-    <div class="slim-card" id="timeCard">
-      <div class="title">現在時間</div>
-      <div id="currentTime" class="current-time-display">--:--:--</div>
-    </div>
-    <div id="convenienceBtnWrapper">
-      <button type="button" class="btn-convenience" id="convenienceBtn">🏪</button>
-    </div>
-  </div>
+    </section>
 
-  <div class="progress-section">
-    <div class="graph-scale-container" id="graphScale">
-      <svg id="elevationSvg" class="elevation-svg" viewBox="0 0 1000 100" preserveAspectRatio="none"></svg>
-      <div class="graph-container" id="progressBarTrack">
-        <div id="graphBar" class="graph-bar"></div>
+    <section class="block" data-block="pc">
+      <div class="card pc-card" id="pcCard">
+        <div class="a-pc-head">
+          <span class="a-label">次PCまで</span>
+          <span class="a-nav">
+            <button class="pc-nav-btn" id="pcPrevBtn">◀ 前</button>
+            <button class="pc-nav-btn" id="pcNextBtn">次 ▶</button>
+          </span>
+        </div>
+        <div class="a-pc-main">
+          <div class="pc-distance-display" id="pcRemainDist">残り -- km</div>
+          <div class="a-arrival" id="pcArrivalBox" title="タップで想定速度を切り替え">
+            <div class="a-arrival-time" id="pcArrivalTime">--:--</div>
+            <div class="a-arrival-label">到着予想（<span id="pcArrivalSpeed">17</span>km/h）</div>
+          </div>
+        </div>
+        <div id="pcLabel" class="pc-title-label a-pc-name">次: PC-</div>
+        <div class="speed-grid">
+          <div class="speed-cell" data-speed="15"><div class="pc-speed-th">15km/h</div><div class="speed-td" id="pc_sp15">--:--</div></div>
+          <div class="speed-cell" data-speed="16"><div class="pc-speed-th">16km/h</div><div class="speed-td" id="pc_sp16">--:--</div></div>
+          <div class="speed-cell" data-speed="17"><div class="pc-speed-th">17km/h</div><div class="speed-td" id="pc_sp17">--:--</div></div>
+          <div class="speed-cell" data-speed="18"><div class="pc-speed-th">18km/h</div><div class="speed-td" id="pc_sp18">--:--</div></div>
+          <div class="speed-cell" data-speed="19"><div class="pc-speed-th">19km/h</div><div class="speed-td" id="pc_sp19">--:--</div></div>
+          <div class="speed-cell" data-speed="20"><div class="pc-speed-th">20km/h</div><div class="speed-td" id="pc_sp20">--:--</div></div>
+        </div>
       </div>
-    </div>
-  </div>
+    </section>
 
-  <div class="card full-width-pc-card" id="pcCard">
-    <div class="pc-top-nav-row">
-      <button class="pc-nav-btn" id="pcPrevBtn">◀ 前</button>
-      <div class="pc-distance-display" id="pcRemainDist">残り -- km<span class="ele-small">（獲得標高 --m）</span></div>
-      <button class="pc-nav-btn" id="pcNextBtn">次 ▶</button>
-    </div>
-    
-    <div class="pc-bottom-title-row" id="pcTitleRow">
-      <div id="pcLabel" class="pc-title-label">次: PC-</div>
-    </div>
-    
-    <div class="speed-grid">
-      <div class="speed-cell"><div class="pc-speed-th">15km/h</div><div class="speed-td" id="pc_sp15">--:--</div></div>
-      <div class="speed-cell"><div class="pc-speed-th">16km/h</div><div class="speed-td" id="pc_sp16">--:--</div></div>
-      <div class="speed-cell"><div class="pc-speed-th">17km/h</div><div class="speed-td" id="pc_sp17">--:--</div></div>
-      <div class="speed-cell"><div class="pc-speed-th">18km/h</div><div class="speed-td" id="pc_sp18">--:--</div></div>
-      <div class="speed-cell"><div class="pc-speed-th">19km/h</div><div class="speed-td" id="pc_sp19">--:--</div></div>
-      <div class="speed-cell"><div class="pc-speed-th">20km/h</div><div class="speed-td" id="pc_sp20">--:--</div></div>
-    </div>
-  </div>
+    <section class="block" data-block="distance">
+      <div class="card distance-card">
+        <div class="a-distance-row">
+          <span class="a-label">現在距離</span>
+          <input type="number" id="distance" step="0.1" inputmode="decimal">
+          <span class="a-unit">km</span>
+          <button type="button" id="gpsTrackBtn" title="GPSで現在距離を自動取得">📍</button>
+          <span id="convenienceBtnWrapper">
+            <button type="button" class="btn-convenience" id="convenienceBtn">🏪</button>
+          </span>
+        </div>
+      </div>
+    </section>
 
-  <div class="card full-width-shop-card" id="shopCard">
-    <div class="shop-top-nav-row">
-      <button class="shop-nav-btn" id="shopPrevBtn">◀ 前</button>
-      <div class="shop-distance-display" id="shopRemainDist">残り -- km<span class="ele-small">（獲得標高 --m）</span></div>
-      <button class="shop-nav-btn" id="shopNextBtn">次 ▶</button>
-    </div>
-    
-    <div class="shop-bottom-title-row" id="shopTitleRow">
-      <div id="shopLabel" class="shop-title-label">次休憩: ---</div>
-    </div>
-  </div>
+    <section class="block" data-block="shop">
+      <div class="card shop-card" id="shopCard">
+        <div class="a-shop-row">
+          <button class="shop-nav-btn" id="shopPrevBtn">◀</button>
+          <div class="a-shop-text">
+            <span id="shopLabel" class="shop-title-label">次休憩: ---</span>
+            <span class="shop-distance-display" id="shopRemainDist">残り -- km</span>
+          </div>
+          <button class="shop-nav-btn" id="shopNextBtn">▶</button>
+        </div>
+      </div>
+    </section>
 
-  <div class="grid">
-    <div class="slim-card"><div class="title">経過時間</div><div class="value" id="elapsed">--</div></div>
-    <div class="slim-card"><div class="title">残り時間</div><div class="value" id="remainTime">--</div></div>
-    <div class="slim-card"><div class="title">グロス速度</div><div class="value" id="gross">--</div></div>
-    <div class="slim-card"><div class="title">残り距離</div><div class="value" id="remainDistance">--</div></div>
-    <div class="slim-card"><div class="title">完走予想</div><div class="value" id="finish">--</div></div>
-    <div class="slim-card"><div class="title">必要平均</div><div class="value" id="needSpeed">--</div></div>
-  </div>
+    <section class="block" data-block="profile">
+      <div class="card profile-card">
+        <div class="progress-section">
+          <div class="graph-scale-container" id="graphScale">
+            <svg id="elevationSvg" class="elevation-svg" viewBox="0 0 1000 100" preserveAspectRatio="none"></svg>
+            <div class="graph-container" id="progressBarTrack">
+              <div id="graphBar" class="graph-bar"></div>
+            </div>
+          </div>
+        </div>
+        <div class="a-profile-labels">
+          <span>現在 <span id="profileCurrent">--</span>km</span>
+          <span>残り <span id="profileRemain">--</span>km</span>
+          <span>全体 <span id="profileTotal">--</span>km</span>
+        </div>
+      </div>
+    </section>
 
-  <div class="slim-big-card">
-    <div class="title" style="font-size: 13px;">貯金時間</div>
-    <div class="big-value" id="saving">--</div>
+    <section class="block" data-block="stats">
+      <div class="a-stats-row">
+        <div class="slim-card a-tile" data-tile="elapsed"><div class="title">経過時間</div><div class="value" id="elapsed">--</div></div>
+        <div class="slim-card a-tile" data-tile="remainTime"><div class="title">残り時間</div><div class="value" id="remainTime">--</div></div>
+        <div class="slim-card a-tile" data-tile="gross"><div class="title">グロス速度</div><div class="value" id="gross">--</div></div>
+        <div class="slim-card a-tile" data-tile="remainDistance"><div class="title">残り距離</div><div class="value" id="remainDistance">--</div></div>
+        <div class="slim-card a-tile" data-tile="finish"><div class="title">完走予想</div><div class="value" id="finish">--</div></div>
+        <div class="slim-card a-tile" data-tile="needSpeed"><div class="title">必要平均</div><div class="value" id="needSpeed">--</div></div>
+        <div class="slim-card a-tile" data-tile="currentTime"><div class="title">現在時刻</div><div class="value current-time-display" id="currentTime">--:--:--</div></div>
+      </div>
+    </section>
+
   </div>
 
   <div class="footer">

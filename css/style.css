@@ -831,3 +831,139 @@ body.shop-off .pc-distance-display {
   font-size: 13px;
   opacity: 0.85;
 }
+
+/* ===== レイアウト切替（現在/A/B/C）共通ブロック ===== */
+#blocks { display: flex; flex-direction: column; gap: 8px; }
+.block { position: relative; }
+.block .card {
+  background: linear-gradient(135deg, #111520 0%, #0b0d13 100%);
+  border: 1px solid #1e293b;
+  border-radius: 12px;
+  padding: 12px;
+  box-shadow: 0 4px 10px rgba(0,0,0,0.4), inset 0 1px 1px rgba(255,255,255,0.05);
+}
+.a-label { font-size: 11px; letter-spacing: 0.12em; color: #8b94a7; font-weight: bold; }
+.a-sub { font-size: 13px; color: #cbd5e1; margin-top: 2px; }
+.a-sub-dim { font-size: 12px; color: #8b94a7; }
+.saving-card { text-align: center; }
+.saving-card .big-value { line-height: 1.15; }
+
+.a-pc-head { display: flex; justify-content: space-between; align-items: center; }
+.a-nav { display: flex; gap: 6px; }
+.a-pc-main { display: flex; align-items: flex-end; gap: 10px; margin-top: 2px; }
+.a-pc-main .pc-distance-display {
+  text-align: left; flex: 1; min-width: 0;
+  overflow-wrap: anywhere; line-height: 1.1;
+}
+.a-pc-main .ele-small { display: block; font-size: 13px !important; margin-left: 0; }
+.a-arrival { text-align: right; flex-shrink: 0; cursor: pointer; padding: 2px 0 2px 6px; }
+.a-arrival-time { font-size: 26px; font-weight: bold; color: #f1f5f9; line-height: 1.1; }
+.a-arrival-label { font-size: 11px; color: #8b94a7; }
+/* PC名・休憩名が長い場合は良い場所で改行し、下の要素が下にずれる */
+.a-pc-name {
+  font-size: 17px; font-weight: bold; color: #f1f5f9;
+  margin-top: 6px; line-height: 1.4;
+  overflow-wrap: anywhere; word-break: break-word; white-space: normal;
+}
+.speed-grid { display: flex; gap: 4px; margin-top: 8px; }
+.speed-cell { flex: 1; min-width: 0; background: #171c28; border: 1px solid #262d40; border-radius: 8px; padding: 5px 1px; text-align: center; }
+.pc-speed-th { font-size: 9px; color: #8b94a7; }
+.speed-td { font-size: 13px; font-weight: bold; color: #f1f5f9; }
+
+.a-distance-row { display: flex; align-items: center; gap: 8px; }
+.a-distance-row #distance {
+  flex: 1; min-width: 0; font-size: 28px; font-weight: bold; color: #00ff66;
+  background: transparent; border: none; border-bottom: 1px solid #334155;
+  text-align: right; padding: 0 2px; text-shadow: 0 0 6px rgba(0,255,102,0.3);
+}
+.a-unit { color: #8b94a7; font-size: 13px; }
+.a-distance-row #gpsTrackBtn { font-size: 20px; padding: 6px 8px; }
+.a-distance-row .btn-convenience { width: auto; height: auto; font-size: 20px; padding: 5px 8px; }
+
+.a-shop-row { display: flex; align-items: center; gap: 8px; }
+.a-shop-text { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: 2px 10px; align-items: baseline; }
+.a-shop-text .shop-title-label {
+  font-size: 15px; font-weight: bold; color: #f1f5f9;
+  overflow-wrap: anywhere; word-break: break-word; line-height: 1.35;
+}
+.a-shop-text .shop-distance-display { font-size: 15px; font-weight: bold; color: #ffff00; white-space: nowrap; }
+.a-shop-text .ele-small { font-size: 12px !important; }
+
+.profile-card .progress-section { margin: 0 0 4px; padding: 4px 2px; border: none; background: transparent; }
+.a-profile-labels { display: flex; justify-content: space-between; font-size: 12px; color: #8b94a7; margin-top: 2px; }
+
+.a-stats-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.a-stats-row .a-tile { flex: 1 1 30%; min-width: 0; padding: 10px 4px; border-radius: 12px; }
+.a-stats-row .value { font-size: 19px; white-space: nowrap; }
+.a-stats-row .current-time-display { font-size: 17px; }
+
+/* --- A案 一目ダッシュボード --- */
+body.layout-a .saving-card { border-color: #14532d; padding: 14px 12px; }
+body.layout-a .saving-card .big-value { font-size: 46px; }
+body.layout-a .a-pc-main .pc-distance-display { font-size: 40px !important; }
+body.layout-a .speed-grid { display: none; }
+body.layout-a .a-tile[data-tile="elapsed"],
+body.layout-a .a-tile[data-tile="remainTime"],
+body.layout-a .a-tile[data-tile="remainDistance"],
+body.layout-a .a-tile[data-tile="finish"] { display: none; }
+
+/* --- B案 次PC中心 --- */
+body.layout-b .saving-card {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  background: linear-gradient(135deg, #0d2818 0%, #0a1f12 100%); border-color: #14532d;
+  padding: 8px 12px; text-align: left;
+}
+body.layout-b .saving-card .big-value { font-size: 24px; width: auto; white-space: nowrap; }
+body.layout-b .saving-card .a-label { white-space: nowrap; }
+body.layout-b .saving-card .a-sub-dim { display: none; }
+body.layout-b .saving-card .a-sub { font-size: 10px; margin-top: 0; text-align: right; }
+body.layout-b .a-pc-main .pc-distance-display { font-size: 44px !important; }
+body.layout-b .a-arrival { display: none; }
+body.layout-b .speed-cell[data-speed="16"],
+body.layout-b .speed-cell[data-speed="18"],
+body.layout-b .speed-cell[data-speed="20"] { display: none; }
+body.layout-b .speed-td { font-size: 18px; }
+body.layout-b .pc-speed-th { font-size: 11px; }
+body.layout-b .a-tile[data-tile="finish"],
+body.layout-b .a-tile[data-tile="remainDistance"],
+body.layout-b .a-tile[data-tile="currentTime"] { display: none; }
+body.layout-b .a-stats-row .a-tile { flex-basis: 22%; }
+body.layout-b .a-stats-row .value { font-size: 14px; }
+body.layout-b .a-stats-row .title { font-size: 10px; }
+
+/* --- C案 サイコン風グリッド --- */
+body.layout-c #blocks { flex-direction: row; flex-wrap: wrap; }
+body.layout-c .block { flex: 1 1 100%; min-width: 0; }
+body.layout-c .block[data-block="saving"],
+body.layout-c .block[data-block="pc"] { flex-basis: calc(50% - 4px); }
+body.layout-c .saving-card { border-color: #14532d; height: 100%; }
+body.layout-c .saving-card .big-value { font-size: 24px; white-space: nowrap; }
+body.layout-c .saving-card .a-sub { display: none; }
+body.layout-c .pc-card { height: 100%; }
+body.layout-c .a-pc-head .a-nav { display: none; }
+body.layout-c .a-pc-main .pc-distance-display { font-size: 28px !important; }
+body.layout-c .a-arrival { display: none; }
+body.layout-c .speed-grid { display: none; }
+body.layout-c .a-pc-name { font-size: 13px; }
+body.layout-c .a-tile[data-tile="elapsed"],
+body.layout-c .a-tile[data-tile="remainTime"] { display: none; }
+
+/* --- 従来レイアウト --- */
+body.layout-current .saving-card .big-value { font-size: 34px; }
+body.layout-current .saving-card .a-sub { display: none; }
+body.layout-current .a-pc-main .pc-distance-display { font-size: 24px !important; }
+body.layout-current .a-arrival { display: none; }
+body.layout-current .a-tile[data-tile="currentTime"] { display: none; }
+
+/* 長押しドラッグ並び替え */
+.block.dragging {
+  z-index: 50; opacity: 0.92; pointer-events: none;
+  filter: drop-shadow(0 10px 18px rgba(0,0,0,0.6));
+}
+.block.dragging .card, .block.dragging .a-stats-row { outline: 2px solid #00d2ff; border-radius: 12px; }
+.drag-placeholder {
+  border: 2px dashed #334155; border-radius: 12px; background: rgba(0,210,255,0.05);
+  flex: 1 1 100%;
+}
+body.layout-c .drag-placeholder { flex-basis: calc(50% - 4px); }
+body.block-dragging { overflow: hidden; }
