@@ -35,9 +35,11 @@ const graphScale = document.getElementById("graphScale");
 const elevationSvg = document.getElementById("elevationSvg");
 const progressBarTrack = document.getElementById("progressBarTrack");
 const gpsTrackBtn = document.getElementById("gpsTrackBtn");
+const autoGpsToggle = document.getElementById("autoGpsToggle");
 
 // GPS距離取得（📍ボタンを押した時だけ1回だけ取得するワンショット方式。電池消耗を抑えるため常時監視はしない）
 let gpsIsFetching = false;
+let gpsLastFetchAt = 0; // 最後にGPS取得を始めた時刻（自動取得の連打防止）
 let gpsLastMatchedDist = null; // 直前にマッチした距離（往復ルートでの誤判定を防ぐための連続性チェックに使用）
 const GPS_SEARCH_WINDOW_KM = 8;   // まず直前距離から±この範囲内を優先探索する（往路/復路の取り違え防止）
 const GPS_MAX_MATCH_DIST_KM = 0.3; // ルートからこの距離以内なら即採用
@@ -157,6 +159,13 @@ if (savedConvenienceBtnState === "false") {
   convenienceBtnWrapper.style.display = "block";
   topRowGrid.classList.remove("convenience-off");
 }
+
+// 表示時に現在距離を自動取得する設定（デフォルトON）
+autoGpsToggle.checked = localStorage.getItem("autoGpsState") !== "false";
+autoGpsToggle.addEventListener("change", () => {
+  localStorage.setItem("autoGpsState", autoGpsToggle.checked);
+  if (autoGpsToggle.checked) maybeAutoFetchGpsDistance(true);
+});
 
 menuTrigger.addEventListener("click", () => menuContent.classList.add("open"));
 menuCloseBtn.addEventListener("click", () => menuContent.classList.remove("open"));
@@ -640,12 +649,13 @@ function setGpsButtonState(state) {
 // 📍ボタンを押した時だけGPSを取得する（常時監視はしないため電池消耗を抑えられる）
 // 1回だけの取得だと粗い位置が返ることがあるため、数秒間だけ監視して
 // 精度の良い位置が取れたら確定する（最大10秒、取れなければ最良の位置を使う）。
-function fetchGpsDistanceOnce() {
+function fetchGpsDistanceOnce(silent) {
   if (gpsIsFetching) return; // 取得中は多重実行しない
-  if (gpxTrackPoints.length === 0) { alert("GPSで距離を取得するには、先にGPXファイルを読み込んでください。"); return; }
-  if (!navigator.geolocation) { alert("この端末・ブラウザは位置情報の取得に対応していません。"); return; }
+  if (gpxTrackPoints.length === 0) { if (!silent) alert("GPSで距離を取得するには、先にGPX/KMZファイルを読み込んでください。"); return; }
+  if (!navigator.geolocation) { if (!silent) alert("この端末・ブラウザは位置情報の取得に対応していません。"); return; }
 
   gpsIsFetching = true;
+  gpsLastFetchAt = Date.now();
   setGpsButtonState("fetching");
 
   const seedDist = parseFloat(distance.value);
@@ -665,7 +675,7 @@ function fetchGpsDistanceOnce() {
     if (!pos) {
       setGpsButtonState("error");
       setTimeout(() => setGpsButtonState("idle"), 1500);
-      alert("GPS位置情報の取得に失敗しました。電波状況の良い場所で再度お試しください。");
+      if (!silent) alert("GPS位置情報の取得に失敗しました。電波状況の良い場所で再度お試しください。");
       return;
     }
     const matched = matchPositionToRoute(pos.coords.latitude, pos.coords.longitude, lastDistForMatching, pos.coords.accuracy);
@@ -673,7 +683,7 @@ function fetchGpsDistanceOnce() {
       setGpsButtonState("error");
       setTimeout(() => setGpsButtonState("idle"), 1500);
       const devText = matched ? "（ルートから約" + Math.round(matched.deviationKm * 1000) + "m離れています）" : "";
-      alert("現在地がルートから離れているため、距離を更新できませんでした。" + devText);
+      if (!silent) alert("現在地がルートから離れているため、距離を更新できませんでした。" + devText);
       return;
     }
     gpsLastMatchedDist = matched.dist;
@@ -704,7 +714,27 @@ function fetchGpsDistanceOnce() {
   const timerId = setTimeout(() => finish(bestPos), 10000);
 }
 
-gpsTrackBtn.addEventListener("click", () => { fetchGpsDistanceOnce(); });
+gpsTrackBtn.addEventListener("click", () => { fetchGpsDistanceOnce(false); });
+
+// アプリが画面に表示されたタイミングで現在距離を自動取得する。
+// 地図アプリと切り替えながら使う想定で、ボタン操作なしに最新距離が表示される。
+// 失敗してもアラートは出さず、手入力の距離をそのまま残す。
+function maybeAutoFetchGpsDistance(force) {
+  if (!autoGpsToggle.checked) return;
+  if (document.hidden) return;
+  if (gpxTrackPoints.length === 0) return;
+  if (gpsIsFetching) return;
+  if (document.activeElement === distance) return; // 手入力中は上書きしない
+  if (menuContent.classList.contains("open")) return; // 設定中は取得しない
+  if (!force && Date.now() - gpsLastFetchAt < 15000) return; // 連続表示での連打防止
+  fetchGpsDistanceOnce(true);
+}
+
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) maybeAutoFetchGpsDistance(false);
+});
+window.addEventListener("focus", () => maybeAutoFetchGpsDistance(false));
+window.addEventListener("pageshow", () => maybeAutoFetchGpsDistance(false));
 
 function getGpxGainAtDistance(dist) {
   if (gpxTrackPoints.length === 0) return 0;
@@ -768,7 +798,7 @@ deleteBtn.addEventListener("click", () => {
   }
 });
 
-const BACKUP_KEYS = ["startTime", "brm", "distance", "pcList3", "shopList3", "customBRMDataSets3", "shopToggleState", "mapDblClickState", "convenienceBtnState", "gpxTrackPoints"];
+const BACKUP_KEYS = ["startTime", "brm", "distance", "pcList3", "shopList3", "customBRMDataSets3", "shopToggleState", "mapDblClickState", "convenienceBtnState", "autoGpsState", "gpxTrackPoints"];
 
 exportBtn.addEventListener("click", () => {
   const backupData = {};
@@ -816,6 +846,7 @@ importFileInput.addEventListener("change", (e) => {
       const dblClickState = localStorage.getItem("mapDblClickState");
       mapDblClickToggle.checked = dblClickState !== "false";
 
+      autoGpsToggle.checked = localStorage.getItem("autoGpsState") !== "false";
       const convState = localStorage.getItem("convenienceBtnState");
       convenienceBtnToggle.checked = convState !== "false";
       convenienceBtnWrapper.style.display = convenienceBtnToggle.checked ? "block" : "none";
@@ -1122,7 +1153,8 @@ resetBtn.addEventListener("click", () => {
   if (confirm("すべての設定、リスト、走行データをリセットしますか？")) {
     gpsLastMatchedDist = null;
     localStorage.removeItem("startTime"); localStorage.removeItem("distance"); localStorage.removeItem("pcList3"); localStorage.removeItem("shopList3");
-    localStorage.removeItem("convenienceBtnState"); localStorage.removeItem("gpxTrackPoints");
+    localStorage.removeItem("convenienceBtnState"); localStorage.removeItem("autoGpsState"); localStorage.removeItem("gpxTrackPoints");
+    autoGpsToggle.checked = true;
     gpxTrackPoints = [];
     startTime.value = ""; distance.value = ""; pcInput.value = ""; shopInput.value = ""; saveName.value = ""; tempDistanceValue = ""; graphBar.style.width = "0%";
     ["elapsed", "remainTime", "gross", "remainDistance", "finish", "needSpeed", "saving"].forEach(id => document.getElementById(id).innerText = "--");
@@ -1140,6 +1172,7 @@ pcInput.addEventListener("input", () => { persistInputs(); update(true); });
 shopInput.addEventListener("input", () => { persistInputs(); update(true); });
 startTime.addEventListener("change", () => { persistInputs(); update(false); });
 brm.addEventListener("change", () => { persistInputs(); update(false); });
-document.addEventListener("resume", () => update(false), false);
+document.addEventListener("resume", () => { update(false); maybeAutoFetchGpsDistance(false); }, false);
 loadSavedListsDropdown();
 update(true);
+setTimeout(() => maybeAutoFetchGpsDistance(false), 800);
