@@ -803,12 +803,19 @@ const BACKUP_KEYS = ["startTime", "brm", "distance", "pcList3", "shopList3", "cu
 exportBtn.addEventListener("click", () => {
   const backupData = {};
   BACKUP_KEYS.forEach(key => { const v = localStorage.getItem(key); if (v !== null) backupData[key] = v; });
-  const blob = new Blob([JSON.stringify(backupData, null, 2)], { type: "application/json" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
   const now = new Date();
   const stamp = now.getFullYear() + String(now.getMonth() + 1).padStart(2, '0') + String(now.getDate()).padStart(2, '0') + "_" + String(now.getHours()).padStart(2, '0') + String(now.getMinutes()).padStart(2, '0');
-  a.href = url; a.download = "brm_pace_manager_backup_" + stamp + ".json";
+  const filename = "brm_pace_manager_backup_" + stamp + ".json";
+  const content = JSON.stringify(backupData, null, 2);
+  if (window.AndroidBridge && window.AndroidBridge.saveTextFile) {
+    // APK版: ネイティブ側でダウンロードフォルダに保存する
+    window.AndroidBridge.saveTextFile(filename, content);
+    return;
+  }
+  const blob = new Blob([content], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url; a.download = filename;
   document.body.appendChild(a); a.click(); document.body.removeChild(a);
   URL.revokeObjectURL(url);
   alert("バックアップファイルを書き出しました。");
