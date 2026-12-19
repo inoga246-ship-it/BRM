@@ -1195,8 +1195,13 @@ shopNextBtn.addEventListener("click", () => { if (globalShopList.length === 0) r
 
 function formatArrivalDate(targetDate, startStr) {
   if (!startStr) return "--:--"; const start = new Date(startStr); const hrs = String(targetDate.getHours()).padStart(2, '0'); const mins = String(targetDate.getMinutes()).padStart(2, '0');
-  if (targetDate.getDate() !== start.getDate() || targetDate.getMonth() !== start.getMonth()) { return ["日", "月", "火", "水", "木", "金", "土"][targetDate.getDay()] + ")" + hrs + ":" + mins; }
-  return hrs + ":" + mins;
+  const time = hrs + ":" + mins;
+  const dayDiff = Math.floor((new Date(targetDate.getFullYear(), targetDate.getMonth(), targetDate.getDate()) -
+    new Date(start.getFullYear(), start.getMonth(), start.getDate())) / 86400000);
+  if (dayDiff === 0) return time;
+  const dow = ["日", "月", "火", "水", "木", "金", "土"][targetDate.getDay()];
+  const label = dayDiff === 1 ? "翌" + dow : "+" + dayDiff + "日" + dow;
+  return '<span class="day-badge">' + label + '</span>' + time;
 }
 
 // ★今回の調整対象：表示HTML構築処理 (括弧の削除)
@@ -1224,10 +1229,10 @@ function updateDisplayOnly() {
     
     [15, 16, 17, 18, 19, 20].forEach(speed => {
       const el = document.getElementById("pc_sp" + speed);
-      if (startReady) { el.innerText = formatArrivalDate(new Date(start.getTime() + (selectedPC.dist / speed) * 3600000), startTime.value); } else { el.innerText = "--:--"; }
+      if (startReady) { el.innerHTML = formatArrivalDate(new Date(start.getTime() + (selectedPC.dist / speed) * 3600000), startTime.value); } else { el.innerText = "--:--"; }
     });
     document.getElementById("pcArrivalSpeed").innerText = pcArrivalSpeedKmh;
-    document.getElementById("pcArrivalTime").innerText = startReady
+    document.getElementById("pcArrivalTime").innerHTML = startReady
       ? formatArrivalDate(new Date(start.getTime() + (selectedPC.dist / pcArrivalSpeedKmh) * 3600000), startTime.value)
       : "--:--";
   } else {
@@ -1494,13 +1499,13 @@ function update(isDistanceOrInputChanged = false) {
   const gross = currentDist / elapsed; document.getElementById("elapsed").innerText = Math.floor(elapsed) + "時間" + Math.floor((elapsed - Math.floor(elapsed)) * 60) + "分";
   const totalRemainTime = limitHours - elapsed; document.getElementById("remainTime").innerText = totalRemainTime > 0 ? Math.floor(totalRemainTime) + "時間" + Math.floor((totalRemainTime - Math.floor(totalRemainTime)) * 60) + "分" : "タイムアウト";
   document.getElementById("gross").innerText = gross.toFixed(2) + " km/h"; const remainDist = targetDistance - currentDist; document.getElementById("remainDistance").innerText = Math.max(0, remainDist).toFixed(1) + " km";
-  document.getElementById("finish").innerText = new Date(start.getTime() + (targetDistance / gross) * 3600000).toLocaleDateString("ja-JP", { weekday: 'short', hour: '2-digit', minute: '2-digit' });
+  document.getElementById("finish").innerHTML = formatArrivalDate(new Date(start.getTime() + (targetDistance / gross) * 3600000), startTime.value);
   document.getElementById("needSpeed").innerText = (remainDist > 0 && totalRemainTime > 0) ? (remainDist / totalRemainTime).toFixed(1) + " km/h" : "---";
   
   const saving = limitHours - (targetDistance / gross); const savSign = saving >= 0 ? "+" : "-"; const savH = Math.floor(Math.abs(saving)); const savM = Math.floor((Math.abs(saving) % 1) * 60);
   let statusIcon = "🔴", statusClass = "big-value red"; if (saving >= 2) { statusIcon = "🟢"; statusClass = "big-value green"; } else if (saving >= 1) { statusIcon = "🟡"; statusClass = "big-value yellow"; }
   const savingElement = document.getElementById("saving"); savingElement.innerText = statusIcon + " " + savSign + savH + "時間" + savM + "分"; savingElement.className = statusClass;
-  document.getElementById("finishSub").innerText = document.getElementById("finish").innerText;
+  document.getElementById("finishSub").innerHTML = document.getElementById("finish").innerHTML;
   document.getElementById("elapsedSub").innerText = document.getElementById("elapsed").innerText;
   document.getElementById("remainSub").innerText = document.getElementById("remainTime").innerText;
 }

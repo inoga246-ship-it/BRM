@@ -1054,3 +1054,20 @@ body.layout-b .a-stats-row { grid-template-columns: repeat(auto-fit, minmax(76px
 body.layout-current .a-stats-row { grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); }
 .header-title-main { white-space: nowrap; font-size: clamp(15px, 4.8vw, 19px); }
 .header-actions { gap: 8px; }
+
+/* 到着予想：3個×2段 */
+.speed-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.speed-cell { padding: 7px 2px; }
+.pc-speed-th { font-size: 10.5px; }
+.speed-td { font-size: clamp(15px, 4.8vw, 18px); white-space: nowrap; }
+body.layout-b .speed-grid { grid-template-columns: repeat(3, 1fr); }
+body.layout-b .speed-td { font-size: clamp(16px, 5.4vw, 20px); }
+/* 日付跨ぎバッジ（翌土 など） */
+.day-badge {
+  display: inline-block; vertical-align: 0.18em;
+  font-size: 0.52em; font-weight: bold; line-height: 1;
+  color: #04121a; background: #00d2ff; border-radius: 99px;
+  padding: 0.28em 0.55em; margin-right: 0.35em;
+}
+
+.header-clock { margin-left: 8px; }
