@@ -130,6 +130,9 @@ try {
   const cachedGpx = localStorage.getItem("gpxTrackPoints");
   if (cachedGpx) gpxTrackPoints = JSON.parse(cachedGpx);
 } catch(e) { gpxTrackPoints = []; }
+if (gpxTrackPoints.length >= 2 && localStorage.getItem("eleCalcVersion") !== "2") {
+  recalcElevationGain();
+}
 
 const savedToggleState = localStorage.getItem("shopToggleState");
 if (savedToggleState === "false") {
@@ -301,36 +304,63 @@ graphScale.addEventListener("pointercancel", () => { panPointerId = null; });
 // 形式ごとのパーサーで [{lat, lon, ele}] とウェイポイント [{lat, lon, name}] に変換し、
 // applyImportedRoute() で共通処理（距離・獲得標高計算、PC/休憩リスト自動登録）を行う。
 
+// 獲得標高の再計算：標高を距離60m幅の移動平均で平滑化し、2m以上の変化だけを数える。
+// GPX/KMZの標高は地形モデル由来で細かい上下動が多く、そのまま積算すると実走
+// （気圧計）の獲得標高より大きく出るため。（検証: BRM1213実走700m未満に対し約670m）
+function recalcElevationGain() {
+  if (!gpxTrackPoints || gpxTrackPoints.length < 2) return 0;
+  const SMOOTH_WINDOW_KM = 0.06;
+  const ELE_THRESHOLD = 2.0;
+  const n = gpxTrackPoints.length;
+  const smoothed = new Array(n);
+  let left = 0, right = 0, sum = 0;
+  for (let i = 0; i < n; i++) {
+    while (right < n && gpxTrackPoints[right].dist - gpxTrackPoints[i].dist <= SMOOTH_WINDOW_KM / 2) {
+      sum += gpxTrackPoints[right].ele;
+      right++;
+    }
+    while (gpxTrackPoints[i].dist - gpxTrackPoints[left].dist > SMOOTH_WINDOW_KM / 2) {
+      sum -= gpxTrackPoints[left].ele;
+      left++;
+    }
+    smoothed[i] = sum / (right - left);
+  }
+  let totalGain = 0;
+  let lastCountedEle = smoothed[0];
+  for (let i = 0; i < n; i++) {
+    if (i > 0) {
+      const dEle = smoothed[i] - lastCountedEle;
+      if (dEle >= ELE_THRESHOLD) {
+        totalGain += dEle;
+        lastCountedEle = smoothed[i];
+      } else if (dEle <= -ELE_THRESHOLD) {
+        lastCountedEle = smoothed[i];
+      }
+    }
+    gpxTrackPoints[i].ele = smoothed[i];
+    gpxTrackPoints[i].gain = totalGain;
+  }
+  localStorage.setItem("gpxTrackPoints", JSON.stringify(gpxTrackPoints));
+  localStorage.setItem("eleCalcVersion", "2");
+  return totalGain;
+}
+
 function applyImportedRoute(rawPoints, waypoints, sourceLabel) {
   if (!rawPoints || rawPoints.length < 2) {
     alert(sourceLabel + "ファイル内にルート線データが見つかりませんでした。");
     return false;
   }
 
-  gpxTrackPoints = [];
-  let totalDist = 0;
-  let totalGain = 0;
-  const ELE_THRESHOLD = 1.5;
-  let lastCountedEle = null;
-
-  for (let i = 0; i < rawPoints.length; i++) {
-    const { lat, lon, ele } = rawPoints[i];
-    if (i === 0) {
-      lastCountedEle = ele;
-    } else {
-      const prev = gpxTrackPoints[i - 1];
-      totalDist += calcHaversineDistance(prev.lat, prev.lon, lat, lon);
-      const dEle = ele - lastCountedEle;
-      if (dEle >= ELE_THRESHOLD) {
-        totalGain += dEle;
-        lastCountedEle = ele;
-      } else if (dEle <= -ELE_THRESHOLD) {
-        lastCountedEle = ele;
-      }
-    }
-    gpxTrackPoints.push({ lat, lon, ele, dist: totalDist, gain: totalGain });
+  // まず累積距離を求める
+  const cumDists = [0];
+  for (let i = 1; i < rawPoints.length; i++) {
+    cumDists.push(cumDists[i - 1] + calcHaversineDistance(
+      rawPoints[i - 1].lat, rawPoints[i - 1].lon, rawPoints[i].lat, rawPoints[i].lon));
   }
-  localStorage.setItem("gpxTrackPoints", JSON.stringify(gpxTrackPoints));
+  const totalDist = cumDists[cumDists.length - 1];
+
+  gpxTrackPoints = rawPoints.map((p, i) => ({ lat: p.lat, lon: p.lon, ele: p.ele, dist: cumDists[i], gain: 0 }));
+  const totalGain = recalcElevationGain();
 
   let pcTextLines = [];
   let shopTextLines = [];
@@ -798,7 +828,7 @@ deleteBtn.addEventListener("click", () => {
   }
 });
 
-const BACKUP_KEYS = ["startTime", "brm", "distance", "pcList3", "shopList3", "customBRMDataSets3", "shopToggleState", "mapDblClickState", "convenienceBtnState", "autoGpsState", "gpxTrackPoints"];
+const BACKUP_KEYS = ["startTime", "brm", "distance", "pcList3", "shopList3", "customBRMDataSets3", "shopToggleState", "mapDblClickState", "convenienceBtnState", "autoGpsState", "eleCalcVersion", "gpxTrackPoints"];
 
 exportBtn.addEventListener("click", () => {
   const backupData = {};
@@ -844,6 +874,9 @@ importFileInput.addEventListener("change", (e) => {
         const cachedGpx = localStorage.getItem("gpxTrackPoints");
         gpxTrackPoints = cachedGpx ? JSON.parse(cachedGpx) : [];
       } catch(e) { gpxTrackPoints = []; }
+      if (gpxTrackPoints.length >= 2 && localStorage.getItem("eleCalcVersion") !== "2") {
+        recalcElevationGain();
+      }
 
       const toggleState = localStorage.getItem("shopToggleState");
       shopToggle.checked = toggleState !== "false";
