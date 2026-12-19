@@ -201,11 +201,11 @@ layoutSelect.addEventListener("change", () => applyLayout(layoutSelect.value));
 
 // ===== 表示項目（ブロック／数値タイル）の表示・非表示 =====
 const BLOCK_LABELS = { saving: "貯金時間", pc: "次PC", distance: "現在距離", shop: "次休憩", profile: "標高グラフ", stats: "数値タイル" };
-const TILE_LABELS = { elapsed: "経過時間", remainTime: "残り時間", gross: "グロス速度", remainDistance: "残り距離", finish: "完走予想", needSpeed: "必要平均", currentTime: "現在時刻" };
+const TILE_LABELS = { elapsed: "経過時間", remainTime: "残り時間", gross: "グロス速度", remainDistance: "残り距離", finish: "完走予想", needSpeed: "必要平均", remainGain: "残り獲得標高", currentTime: "現在時刻" };
 const TILE_PRESETS = {
-  a: ["gross", "needSpeed", "currentTime"],
+  a: ["gross", "needSpeed", "remainGain", "currentTime"],
   b: ["elapsed", "remainTime", "gross", "needSpeed"],
-  c: ["gross", "remainDistance", "finish", "needSpeed", "currentTime"],
+  c: ["gross", "remainDistance", "finish", "needSpeed", "remainGain", "currentTime"],
   current: ["elapsed", "remainTime", "gross", "remainDistance", "finish", "needSpeed"]
 };
 let itemVisibility = {};
@@ -1457,6 +1457,17 @@ function update(isDistanceOrInputChanged = false) {
   document.getElementById("profileCurrent").innerText = currentDist.toFixed(1);
   document.getElementById("profileRemain").innerText = Math.max(0, targetDistance - currentDist).toFixed(1);
   document.getElementById("profileTotal").innerText = targetDistance.toFixed(1);
+  const remainGainEl = document.getElementById("remainGain");
+  if (remainGainEl) {
+    if (gpxTrackPoints.length > 0) {
+      const totalGain = gpxTrackPoints[gpxTrackPoints.length - 1].gain;
+      const remainGain = Math.max(0, Math.round(totalGain - getGpxGainAtDistance(currentDist)));
+      remainGainEl.innerText = remainGain + " m";
+      remainGainEl.title = "全体 " + Math.round(totalGain) + "m";
+    } else {
+      remainGainEl.innerText = "--";
+    }
+  }
   if (startTime.value) {
     const st = new Date(startTime.value);
     if (!isNaN(st.getTime())) {
