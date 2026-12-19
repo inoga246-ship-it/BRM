@@ -201,12 +201,12 @@ layoutSelect.addEventListener("change", () => applyLayout(layoutSelect.value));
 
 // ===== 表示項目（ブロック／数値タイル）の表示・非表示 =====
 const BLOCK_LABELS = { saving: "貯金時間", pc: "次PC", distance: "現在距離", shop: "次休憩", profile: "標高グラフ", stats: "数値タイル" };
-const TILE_LABELS = { elapsed: "経過時間", remainTime: "残り時間", gross: "グロス速度", remainDistance: "残り距離", finish: "完走予想", needSpeed: "必要平均", remainGain: "残り獲得標高", currentTime: "現在時刻" };
+const TILE_LABELS = { elapsed: "経過時間", remainTime: "残り時間", gross: "グロス速度", remainDistance: "残り距離", finish: "完走予想", needSpeed: "必要平均", remainGain: "残り獲得標高", sunset: "日没まで", currentTime: "現在時刻" };
 const TILE_PRESETS = {
-  a: ["gross", "needSpeed", "remainGain", "currentTime"],
+  a: ["gross", "needSpeed", "remainGain", "sunset", "currentTime"],
   b: ["elapsed", "remainTime", "gross", "needSpeed"],
   c: ["gross", "remainDistance", "finish", "needSpeed", "remainGain", "currentTime"],
-  current: ["elapsed", "remainTime", "gross", "remainDistance", "finish", "needSpeed"]
+  current: ["elapsed", "remainTime", "gross", "remainDistance", "finish", "needSpeed", "sunset"]
 };
 let itemVisibility = {};
 try { itemVisibility = JSON.parse(localStorage.getItem("itemVisibility") || "{}"); } catch (e) { itemVisibility = {}; }
@@ -1070,6 +1070,7 @@ function fetchGpsDistanceOnce(silent) {
       return;
     }
     gpsLastMatchedDist = matched.dist;
+    try { localStorage.setItem("lastGpsPos", JSON.stringify({ lat: pos.coords.latitude, lon: pos.coords.longitude })); } catch (e) {}
     distance.value = matched.dist.toFixed(1);
     persistInputs();
     exitZoomView();
@@ -1118,6 +1119,78 @@ document.addEventListener("visibilitychange", () => {
 });
 window.addEventListener("focus", () => maybeAutoFetchGpsDistance(false));
 window.addEventListener("pageshow", () => maybeAutoFetchGpsDistance(false));
+
+// 日の出・日没時刻（NOAA近似式、通信不要）
+function calcSunTimes(date, lat, lon) {
+  const rad = Math.PI / 180;
+  const start = new Date(date.getFullYear(), 0, 0);
+  const doy = Math.floor((new Date(date.getFullYear(), date.getMonth(), date.getDate()) - start) / 86400000);
+  const lngHour = lon / 15;
+  function calc(isSunrise) {
+    const t = doy + ((isSunrise ? 6 : 18) - lngHour) / 24;
+    const M = (0.9856 * t) - 3.289;
+    let L = M + (1.916 * Math.sin(M * rad)) + (0.020 * Math.sin(2 * M * rad)) + 282.634;
+    L = ((L % 360) + 360) % 360;
+    let RA = Math.atan(0.91764 * Math.tan(L * rad)) / rad;
+    RA = ((RA % 360) + 360) % 360;
+    RA += (Math.floor(L / 90) * 90 - Math.floor(RA / 90) * 90);
+    RA /= 15;
+    const sinDec = 0.39782 * Math.sin(L * rad);
+    const cosDec = Math.cos(Math.asin(sinDec));
+    const cosH = (Math.cos(90.833 * rad) - (sinDec * Math.sin(lat * rad))) / (cosDec * Math.cos(lat * rad));
+    if (cosH > 1 || cosH < -1) return null;
+    let H = isSunrise ? 360 - Math.acos(cosH) / rad : Math.acos(cosH) / rad;
+    H /= 15;
+    const T = H + RA - (0.06571 * t) - 6.622;
+    let UT = T - lngHour;
+    UT = ((UT % 24) + 24) % 24;
+    const local = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) + UT * 3600000);
+    return local;
+  }
+  return { sunrise: calc(true), sunset: calc(false) };
+}
+
+let lastSunsetKey = "";
+function updateSunsetTile(now, currentDist) {
+  const el = document.getElementById("sunset");
+  const titleEl = document.getElementById("sunsetTitle");
+  if (!el || !titleEl) return;
+  // 位置：ルート上の現在地点 → 最後のGPS位置 → 大和高田（自宅付近）
+  let lat = 34.5157519, lon = 135.7374033;
+  if (gpxTrackPoints.length > 0) {
+    let p = gpxTrackPoints[gpxTrackPoints.length - 1];
+    for (let i = 0; i < gpxTrackPoints.length; i++) {
+      if (gpxTrackPoints[i].dist >= currentDist) { p = gpxTrackPoints[i]; break; }
+    }
+    if (p && isFinite(p.lat) && isFinite(p.lon)) { lat = p.lat; lon = p.lon; }
+  } else {
+    try {
+      const saved = JSON.parse(localStorage.getItem("lastGpsPos") || "null");
+      if (saved && isFinite(saved.lat)) { lat = saved.lat; lon = saved.lon; }
+    } catch (e) {}
+  }
+  const key = now.getFullYear() + "-" + now.getMonth() + "-" + now.getDate() + "|" +
+    lat.toFixed(2) + "|" + lon.toFixed(2) + "|" + now.getHours() + ":" + now.getMinutes();
+  if (key === lastSunsetKey) return;
+  lastSunsetKey = key;
+  const { sunrise, sunset } = calcSunTimes(now, lat, lon);
+  const fmt = d => String(d.getHours()).padStart(2, '0') + ":" + String(d.getMinutes()).padStart(2, '0');
+  const diffText = ms => {
+    const totalMin = Math.round(Math.abs(ms) / 60000);
+    return Math.floor(totalMin / 60) + "時間" + String(totalMin % 60).padStart(2, '0') + "分";
+  };
+  if (!sunrise || !sunset) { el.innerText = "--"; return; }
+  if (now < sunrise) {
+    titleEl.innerText = "日の出まで（" + fmt(sunrise) + "）";
+    el.innerText = "あと" + diffText(sunrise - now);
+  } else if (now < sunset) {
+    titleEl.innerText = "日没まで（" + fmt(sunset) + "）";
+    el.innerText = "あと" + diffText(sunset - now);
+  } else {
+    titleEl.innerText = "日没後（" + fmt(sunset) + "）";
+    el.innerText = diffText(now - sunset) + "経過";
+  }
+}
 
 function getGpxGainAtDistance(dist) {
   if (gpxTrackPoints.length === 0) return 0;
@@ -1550,6 +1623,7 @@ function update(isDistanceOrInputChanged = false) {
   document.getElementById("profileCurrent").innerText = currentDist.toFixed(1);
   document.getElementById("profileRemain").innerText = Math.max(0, targetDistance - currentDist).toFixed(1);
   document.getElementById("profileTotal").innerText = targetDistance.toFixed(1);
+  updateSunsetTile(now, currentDist);
   const remainGainEl = document.getElementById("remainGain");
   if (remainGainEl) {
     if (gpxTrackPoints.length > 0) {
