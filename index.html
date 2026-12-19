@@ -103,6 +103,15 @@
         </div>
 
         <div class="menu-section-block">
+          <label class="menu-label-inline" style="color: #ffd60a;">💾 保存レイアウト</label>
+          <div style="display: flex; gap: 6px; margin-top: 6px;">
+            <input type="text" id="layoutSaveName" placeholder="レイアウト名（例：200km用）" style="flex: 1; min-width: 0; font-size: 13px; padding: 7px;">
+            <button type="button" id="layoutSaveBtn" style="white-space: nowrap; font-size: 13px; padding: 7px 14px;">現在の画面を保存</button>
+          </div>
+          <div id="savedLayoutList" style="margin-top: 8px; display: flex; flex-direction: column; gap: 6px;"></div>
+        </div>
+
+        <div class="menu-section-block">
           <div class="label-toggle-wrapper">
             <label class="menu-label-inline" style="color: #00d2ff;">① 公式PC・通過チェック リスト登録</label>
             <div style="display: flex; align-items: center; gap: 4px; flex-shrink: 0;">
@@ -263,7 +272,7 @@ PC2, 山城大橋, 68.0km"></textarea>
           <div class="pc-distance-display" id="pcRemainDist">残り -- km</div>
           <div class="a-arrival" id="pcArrivalBox" title="タップで想定速度を切り替え">
             <div class="a-arrival-time" id="pcArrivalTime">--:--</div>
-            <div class="a-arrival-label">到着予想（<span id="pcArrivalSpeed">17</span>km/h）</div>
+            <div class="a-arrival-label"><span id="pcArrivalSpeed">17</span>km/hで到着</div>
           </div>
         </div>
         <div id="pcLabel" class="pc-title-label a-pc-name">次: PC-</div>

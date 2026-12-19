@@ -269,6 +269,87 @@ applyLayout = function (mode) {
 };
 applyLayout(currentLayout);
 
+// ===== 保存レイアウト（現在の画面構成を名前付きで保存・呼び出し） =====
+const LAYOUT_STATE_KEYS = ["layoutMode", "blockOrder_a", "blockOrder_b", "blockOrder_c", "blockOrder_current",
+  "blockScales", "itemVisibility", "tileVisCustomized", "pcArrivalSpeed"];
+function loadSavedLayouts() {
+  try { return JSON.parse(localStorage.getItem("savedLayouts") || "[]"); } catch (e) { return []; }
+}
+function renderSavedLayouts() {
+  const list = document.getElementById("savedLayoutList");
+  const layouts = loadSavedLayouts();
+  list.innerHTML = "";
+  if (layouts.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "saved-layout-empty";
+    empty.innerText = "保存されたレイアウトはありません";
+    list.appendChild(empty);
+    return;
+  }
+  layouts.forEach((entry, idx) => {
+    const item = document.createElement("div");
+    item.className = "saved-layout-item";
+    const name = document.createElement("span");
+    name.className = "sl-name";
+    name.innerText = entry.name;
+    const loadBtn = document.createElement("button");
+    loadBtn.type = "button";
+    loadBtn.innerText = "呼び出し";
+    loadBtn.addEventListener("click", () => {
+      LAYOUT_STATE_KEYS.forEach(k => {
+        if (entry.state[k] !== undefined && entry.state[k] !== null) localStorage.setItem(k, entry.state[k]);
+        else localStorage.removeItem(k);
+      });
+      pcArrivalSpeedKmh = parseInt(localStorage.getItem("pcArrivalSpeed") || "17", 10);
+      if (![15,16,17,18,19,20].includes(pcArrivalSpeedKmh)) pcArrivalSpeedKmh = 17;
+      applyLayout(localStorage.getItem("layoutMode") || "a");
+      if (window.__applyBlockScales) window.__applyBlockScales();
+      if (window.__applyVisibility) window.__applyVisibility();
+      if (window.__renderSavedLayouts) window.__renderSavedLayouts();
+      updateDisplayOnly();
+      menuContent.classList.remove("open");
+    });
+    const delBtn = document.createElement("button");
+    delBtn.type = "button";
+    delBtn.innerText = "削除";
+    delBtn.addEventListener("click", () => {
+      if (!confirm("保存レイアウト「" + entry.name + "」を削除しますか？")) return;
+      const arr = loadSavedLayouts();
+      arr.splice(idx, 1);
+      localStorage.setItem("savedLayouts", JSON.stringify(arr));
+      renderSavedLayouts();
+    });
+    item.appendChild(name);
+    item.appendChild(loadBtn);
+    item.appendChild(delBtn);
+    list.appendChild(item);
+  });
+}
+document.getElementById("layoutSaveBtn").addEventListener("click", () => {
+  const nameInput = document.getElementById("layoutSaveName");
+  const name = nameInput.value.trim() || ("レイアウト" + (loadSavedLayouts().length + 1));
+  const state = {};
+  LAYOUT_STATE_KEYS.forEach(k => { state[k] = localStorage.getItem(k); });
+  // 現在の並び順が未保存のレイアウトでも保存できるよう、表示中の順序を明示的に記録
+  state["blockOrder_" + currentLayout] = JSON.stringify(
+    [...blocksContainer.querySelectorAll(".block")].map(b => b.dataset.block));
+  state.layoutMode = currentLayout;
+  const layouts = loadSavedLayouts();
+  const existing = layouts.findIndex(e => e.name === name);
+  if (existing >= 0) {
+    if (!confirm("「" + name + "」は既にあります。上書きしますか？")) return;
+    layouts[existing] = { name, state };
+  } else {
+    layouts.push({ name, state });
+  }
+  localStorage.setItem("savedLayouts", JSON.stringify(layouts));
+  nameInput.value = "";
+  renderSavedLayouts();
+  alert("レイアウト「" + name + "」を保存しました");
+});
+renderSavedLayouts();
+window.__renderSavedLayouts = renderSavedLayouts;
+
 // 長押しで浮いてドラッグ移動／その場で離すとサイズ編集モード
 (function initBlockDrag() {
   // --- ブロックごとのサイズ（zoom倍率） ---
@@ -1100,7 +1181,7 @@ deleteBtn.addEventListener("click", () => {
   }
 });
 
-const BACKUP_KEYS = ["startTime", "brm", "distance", "pcList3", "shopList3", "customBRMDataSets3", "shopToggleState", "mapDblClickState", "convenienceBtnState", "autoGpsState", "eleCalcVersion", "layoutMode", "blockOrder_a", "blockOrder_b", "blockOrder_c", "blockOrder_current", "pcArrivalSpeed", "blockScales", "itemVisibility", "tileVisCustomized", "gpxTrackPoints"];
+const BACKUP_KEYS = ["startTime", "brm", "distance", "pcList3", "shopList3", "customBRMDataSets3", "shopToggleState", "mapDblClickState", "convenienceBtnState", "autoGpsState", "eleCalcVersion", "layoutMode", "blockOrder_a", "blockOrder_b", "blockOrder_c", "blockOrder_current", "pcArrivalSpeed", "blockScales", "itemVisibility", "tileVisCustomized", "savedLayouts", "gpxTrackPoints"];
 
 exportBtn.addEventListener("click", () => {
   const backupData = {};

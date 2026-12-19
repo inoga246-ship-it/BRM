@@ -1071,3 +1071,32 @@ body.layout-b .speed-td { font-size: clamp(16px, 5.4vw, 20px); }
 }
 
 .header-clock { margin-left: 8px; }
+
+/* 次PC：残り距離と獲得標高を1段に（距離は左、獲得標高は右端） */
+.a-pc-main .pc-distance-display {
+  display: flex; align-items: baseline; gap: 8px;
+  white-space: nowrap; overflow: hidden;
+}
+.a-pc-main .ele-small {
+  display: inline-block; margin-left: auto; text-align: right;
+  font-size: clamp(12px, 3.8vw, 15px) !important; white-space: nowrap;
+}
+/* 保存レイアウト一覧 */
+.saved-layout-item {
+  display: flex; align-items: center; gap: 6px;
+  background: #171c28; border: 1px solid #262d40; border-radius: 8px; padding: 7px 8px;
+}
+.saved-layout-item .sl-name { flex: 1; min-width: 0; font-size: 13.5px; color: #f1f5f9; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.saved-layout-item button { font-size: 12.5px; padding: 6px 12px; white-space: nowrap; cursor: pointer; }
+.saved-layout-empty { font-size: 12px; color: #8b94a7; }
+/* 1段表示に合わせて距離の文字サイズを調整（獲得標高が右端に収まるように） */
+body.layout-a .a-pc-main .pc-distance-display { font-size: clamp(24px, 8vw, 32px) !important; }
+body.layout-b .a-pc-main .pc-distance-display { font-size: clamp(28px, 9vw, 36px) !important; }
+body.layout-c .a-pc-main .pc-distance-display { font-size: clamp(18px, 5.5vw, 24px) !important; }
+body.layout-c .a-pc-main .ele-small { font-size: 11px !important; }
+body.layout-a .a-pc-main .pc-distance-display { font-size: clamp(23px, 7.5vw, 30px) !important; }
+body.layout-a .a-arrival-time { font-size: 22px; }
+body.layout-a .a-arrival-label { font-size: 10px; white-space: nowrap; }
+.a-pc-main .ele-small { font-size: clamp(11px, 3.4vw, 13px) !important; flex-shrink: 0; }
+
+body.layout-a .a-pc-main .pc-distance-display { gap: 4px; }
