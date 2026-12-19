@@ -198,6 +198,75 @@ function applyLayout(mode) {
   applyBlockOrder(Array.isArray(order) && order.length ? order : LAYOUT_DEFAULT_ORDER[currentLayout]);
 }
 layoutSelect.addEventListener("change", () => applyLayout(layoutSelect.value));
+
+// ===== 表示項目（ブロック／数値タイル）の表示・非表示 =====
+const BLOCK_LABELS = { saving: "貯金時間", pc: "次PC", distance: "現在距離", shop: "次休憩", profile: "標高グラフ", stats: "数値タイル" };
+const TILE_LABELS = { elapsed: "経過時間", remainTime: "残り時間", gross: "グロス速度", remainDistance: "残り距離", finish: "完走予想", needSpeed: "必要平均", currentTime: "現在時刻" };
+const TILE_PRESETS = {
+  a: ["gross", "needSpeed", "currentTime"],
+  b: ["elapsed", "remainTime", "gross", "needSpeed"],
+  c: ["gross", "remainDistance", "finish", "needSpeed", "currentTime"],
+  current: ["elapsed", "remainTime", "gross", "remainDistance", "finish", "needSpeed"]
+};
+let itemVisibility = {};
+try { itemVisibility = JSON.parse(localStorage.getItem("itemVisibility") || "{}"); } catch (e) { itemVisibility = {}; }
+
+function saveVisibility() {
+  localStorage.setItem("itemVisibility", JSON.stringify(itemVisibility));
+}
+function applyVisibility() {
+  blocksContainer.querySelectorAll(".block").forEach(b => {
+    b.style.display = itemVisibility["block_" + b.dataset.block] === false ? "none" : "";
+  });
+  document.querySelectorAll(".a-tile").forEach(t => {
+    t.style.display = itemVisibility["tile_" + t.dataset.tile] === false ? "none" : "block";
+  });
+  document.querySelectorAll("[data-vis-key]").forEach(cb => {
+    cb.checked = itemVisibility[cb.dataset.visKey] !== false;
+  });
+}
+function buildVisibilityMenu() {
+  const make = (gridId, labels, prefix) => {
+    const grid = document.getElementById(gridId);
+    grid.innerHTML = "";
+    Object.entries(labels).forEach(([key, label]) => {
+      const item = document.createElement("label");
+      item.className = "vis-item";
+      const cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.dataset.visKey = prefix + key;
+      cb.checked = itemVisibility[prefix + key] !== false;
+      cb.addEventListener("change", () => {
+        itemVisibility[prefix + key] = cb.checked;
+        if (prefix === "tile_") localStorage.setItem("tileVisCustomized", "true");
+        saveVisibility();
+        applyVisibility();
+      });
+      item.appendChild(cb);
+      item.appendChild(document.createTextNode(label));
+      grid.appendChild(item);
+    });
+  };
+  make("blockVisGrid", BLOCK_LABELS, "block_");
+  make("tileVisGrid", TILE_LABELS, "tile_");
+}
+buildVisibilityMenu();
+window.__applyVisibility = () => {
+  try { itemVisibility = JSON.parse(localStorage.getItem("itemVisibility") || "{}"); } catch (e) { itemVisibility = {}; }
+  applyVisibility();
+};
+
+// レイアウト切替時、タイル表示を未カスタマイズならプリセットに合わせる
+const _applyLayoutBase = applyLayout;
+applyLayout = function (mode) {
+  _applyLayoutBase(mode);
+  if (localStorage.getItem("tileVisCustomized") !== "true") {
+    const preset = TILE_PRESETS[currentLayout] || [];
+    Object.keys(TILE_LABELS).forEach(k => { itemVisibility["tile_" + k] = preset.includes(k); });
+    saveVisibility();
+  }
+  applyVisibility();
+};
 applyLayout(currentLayout);
 
 // 長押しで浮いてドラッグ移動／その場で離すとサイズ編集モード
@@ -1031,7 +1100,7 @@ deleteBtn.addEventListener("click", () => {
   }
 });
 
-const BACKUP_KEYS = ["startTime", "brm", "distance", "pcList3", "shopList3", "customBRMDataSets3", "shopToggleState", "mapDblClickState", "convenienceBtnState", "autoGpsState", "eleCalcVersion", "layoutMode", "blockOrder_a", "blockOrder_b", "blockOrder_c", "blockOrder_current", "pcArrivalSpeed", "blockScales", "gpxTrackPoints"];
+const BACKUP_KEYS = ["startTime", "brm", "distance", "pcList3", "shopList3", "customBRMDataSets3", "shopToggleState", "mapDblClickState", "convenienceBtnState", "autoGpsState", "eleCalcVersion", "layoutMode", "blockOrder_a", "blockOrder_b", "blockOrder_c", "blockOrder_current", "pcArrivalSpeed", "blockScales", "itemVisibility", "tileVisCustomized", "gpxTrackPoints"];
 
 exportBtn.addEventListener("click", () => {
   const backupData = {};
@@ -1092,6 +1161,7 @@ importFileInput.addEventListener("change", (e) => {
       autoGpsToggle.checked = localStorage.getItem("autoGpsState") !== "false";
       applyLayout(localStorage.getItem("layoutMode") || "a");
       if (window.__applyBlockScales) window.__applyBlockScales();
+      if (window.__applyVisibility) window.__applyVisibility();
       const convState = localStorage.getItem("convenienceBtnState");
       convenienceBtnToggle.checked = convState !== "false";
       convenienceBtnWrapper.style.display = convenienceBtnToggle.checked ? "block" : "none";
@@ -1362,7 +1432,10 @@ function persistInputs() {
 }
 
 function update(isDistanceOrInputChanged = false) {
-  const now = new Date(); document.getElementById("currentTime").innerText = String(now.getHours()).padStart(2, '0') + ":" + String(now.getMinutes()).padStart(2, '0') + ":" + String(now.getSeconds()).padStart(2, '0');
+  const now = new Date(); const clockStr = String(now.getHours()).padStart(2, '0') + ":" + String(now.getMinutes()).padStart(2, '0') + ":" + String(now.getSeconds()).padStart(2, '0');
+  document.getElementById("currentTime").innerText = clockStr;
+  const headerClock = document.getElementById("headerClock");
+  if (headerClock) headerClock.innerText = clockStr;
   const currentDist = parseFloat(distance.value) || 0; 
   if (pcInput.value !== lastPcInputText) { globalPCList = parseTextList(pcInput.value, true); lastPcInputText = pcInput.value; }
   if (shopInput.value !== lastShopInputText) { globalShopList = parseTextList(shopInput.value, false); lastShopInputText = shopInput.value; }
@@ -1426,8 +1499,8 @@ resetBtn.addEventListener("click", () => {
     gpsLastMatchedDist = null;
     localStorage.removeItem("startTime"); localStorage.removeItem("distance"); localStorage.removeItem("pcList3"); localStorage.removeItem("shopList3");
     localStorage.removeItem("convenienceBtnState"); localStorage.removeItem("autoGpsState"); localStorage.removeItem("gpxTrackPoints");
-    ["layoutMode", "blockOrder_a", "blockOrder_b", "blockOrder_c", "blockOrder_current", "pcArrivalSpeed", "blockScales", "eleCalcVersion"].forEach(k => localStorage.removeItem(k));
-    pcArrivalSpeedKmh = 17; applyLayout("a"); if (window.__applyBlockScales) window.__applyBlockScales();
+    ["layoutMode", "blockOrder_a", "blockOrder_b", "blockOrder_c", "blockOrder_current", "pcArrivalSpeed", "blockScales", "itemVisibility", "tileVisCustomized", "eleCalcVersion"].forEach(k => localStorage.removeItem(k));
+    pcArrivalSpeedKmh = 17; applyLayout("a"); if (window.__applyBlockScales) window.__applyBlockScales(); if (window.__applyVisibility) window.__applyVisibility();
     autoGpsToggle.checked = true;
     gpxTrackPoints = [];
     startTime.value = ""; distance.value = ""; pcInput.value = ""; shopInput.value = ""; saveName.value = ""; tempDistanceValue = ""; graphBar.style.width = "0%";

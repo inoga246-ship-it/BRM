@@ -1032,3 +1032,25 @@ body.editing .size-ctrl { display: flex; }
 }
 .size-ctrl .size-val { font-size: 11px; color: #8b94a7; min-width: 34px; text-align: center; }
 body.editing .block .card, body.editing .block .a-stats-row { outline: 1px dashed #334155; border-radius: 12px; }
+
+/* ヘッダー現在時刻 */
+.header-clock {
+  font-size: clamp(15px, 4.8vw, 19px); font-weight: bold; color: #f1f5f9;
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+  text-shadow: 0 0 6px rgba(0,210,255,0.4);
+}
+/* 表示項目メニュー */
+.vis-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.vis-item {
+  display: flex; align-items: center; gap: 5px;
+  background: #171c28; border: 1px solid #262d40; border-radius: 8px;
+  padding: 7px 8px; font-size: 12.5px; color: #e2e8f0; cursor: pointer;
+  white-space: nowrap; overflow: hidden;
+}
+.vis-item input { width: 16px; height: 16px; flex-shrink: 0; accent-color: #00d2ff; }
+/* 数値タイル：表示数に合わせて自動で大きさ調整 */
+.a-stats-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); }
+body.layout-b .a-stats-row { grid-template-columns: repeat(auto-fit, minmax(76px, 1fr)); }
+body.layout-current .a-stats-row { grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); }
+.header-title-main { white-space: nowrap; font-size: clamp(15px, 4.8vw, 19px); }
+.header-actions { gap: 8px; }

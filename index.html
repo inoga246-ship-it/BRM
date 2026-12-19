@@ -25,6 +25,7 @@
       </div>
     </div>
     <div class="header-actions">
+      <div class="header-clock" id="headerClock">--:--:--</div>
       <div class="help-trigger" id="helpTrigger">❓</div>
       <div class="menu-trigger" id="menuTrigger">☰</div>
     </div>
@@ -91,6 +92,14 @@
             </select>
           </div>
           <div style="font-size: 11px; color: #94a3b8; margin-top: 4px;">長押しドラッグで並び替え／長押しして離すとサイズ編集（レイアウトごとに保存）</div>
+        </div>
+
+        <div class="menu-section-block">
+          <label class="menu-label-inline" style="color: #00ffaa;">👁 表示項目</label>
+          <div style="font-size: 11px; color: #94a3b8; margin: 2px 0 6px;">ブロック</div>
+          <div class="vis-grid" id="blockVisGrid"></div>
+          <div style="font-size: 11px; color: #94a3b8; margin: 8px 0 6px;">数値タイル（表示数に合わせて大きさが変わります）</div>
+          <div class="vis-grid" id="tileVisGrid"></div>
         </div>
 
         <div class="menu-section-block">
