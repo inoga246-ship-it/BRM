@@ -39,8 +39,9 @@ const gpsTrackBtn = document.getElementById("gpsTrackBtn");
 // GPS距離取得（📍ボタンを押した時だけ1回だけ取得するワンショット方式。電池消耗を抑えるため常時監視はしない）
 let gpsIsFetching = false;
 let gpsLastMatchedDist = null; // 直前にマッチした距離（往復ルートでの誤判定を防ぐための連続性チェックに使用）
-const GPS_SEARCH_WINDOW_KM = 8;   // 直前距離から±この範囲内の点のみを探索対象にする（往路/復路の取り違え防止）
-const GPS_MAX_MATCH_DIST_KM = 0.3; // 最も近い点でも300m以上離れている場合は採用しない（コースアウト時の誤反映防止）
+const GPS_SEARCH_WINDOW_KM = 8;   // まず直前距離から±この範囲内を優先探索する（往路/復路の取り違え防止）
+const GPS_MAX_MATCH_DIST_KM = 0.3; // ルートからこの距離以内なら即採用
+const GPS_FAR_MATCH_DIST_KM = 1.0; // 優先範囲で見つからなければ全体を探索し、この距離以内なら採用（距離入力が古い場合や寄り道対策）
 
 const saveName = document.getElementById("saveName");
 const saveBtn = document.getElementById("saveBtn");
@@ -89,6 +90,31 @@ function toHalfWidthAlphaNum(str) {
   return str.replace(/[！-～]/g, function(s) {
     return String.fromCharCode(s.charCodeAt(0) - 0xFEE0);
   }).replace(/[\s ]+/g, '').toUpperCase();
+}
+
+
+// BRM設定で選んだ公称距離と制限時間
+function getNominalBrm() {
+  const [nominalDistance, limitHours] = (brm.value || "200,13.5").split(",").map(Number);
+  return { nominalDistance, limitHours };
+}
+
+// 計算に使うコース実距離。
+// GPX読み込み済みならGPX総距離、無ければPCリストの最大距離（GOAL）を使う。
+// 公称距離から大きく外れている場合（古いリストの残り等）は公称距離にフォールバックする。
+// 例: 公称200kmでも実走206.7kmなら206.7で残り距離・完走予想・貯金時間を計算する。
+function getCourseDistance() {
+  const { nominalDistance } = getNominalBrm();
+  let actual = 0;
+  if (gpxTrackPoints.length > 0) {
+    actual = gpxTrackPoints[gpxTrackPoints.length - 1].dist;
+  } else if (globalPCList.length > 0) {
+    actual = Math.max(...globalPCList.map(item => item.dist));
+  }
+  if (actual > 0 && actual >= nominalDistance * 0.8 && actual <= nominalDistance * 1.25) {
+    return actual;
+  }
+  return nominalDistance;
 }
 
 startTime.value = localStorage.getItem("startTime") || "";
@@ -149,9 +175,7 @@ shopToggle.addEventListener("change", () => {
     document.body.classList.add("shop-off");
     shopCard.style.display = "none";
   }
-  const brmVal = brm.value || "200,13.5";
-  const [targetDistance] = brmVal.split(",").map(Number);
-  renderGraphScale(targetDistance);
+  renderGraphScale(getCourseDistance());
   updateDisplayOnly();
 });
 
@@ -256,8 +280,7 @@ graphScale.addEventListener("pointermove", (e) => {
   const deltaKm = (dx / widthPx) * spanKm;
   // 指を左にドラッグ(dx<0)すると先(GOAL方向)の情報が見えるようにする
   zoomPanOffsetKm = panStartOffsetKm - deltaKm;
-  const [targetDistance] = (brm.value || "200,13.5").split(",").map(Number);
-  renderGraphScale(targetDistance);
+  renderGraphScale(getCourseDistance());
 });
 graphScale.addEventListener("pointerup", (e) => {
   if (panPointerId !== e.pointerId) return;
@@ -378,6 +401,7 @@ gpxFileInput.addEventListener("change", (e) => {
       
       isPcUserNavigating = false;
       isShopUserNavigating = false;
+      gpsLastMatchedDist = null;
       persistInputs();
       update(true);
       alert(`GPXデータの解析に成功しました！\n総距離: ${totalDist.toFixed(1)}km\n総獲得標高: ${Math.round(totalGain)}m\nチェックポイントを自動登録しました。`);
@@ -400,23 +424,53 @@ function calcHaversineDistance(lat1, lon1, lat2, lon2) {
 }
 
 // 現在のGPS座標をGPXルート上の距離(km)にマッチングする。
-// ・往復ルートや並走区間での誤判定を防ぐため、直前にマッチした距離の±GPS_SEARCH_WINDOW_KM以内の点だけを探索対象にする（連続性チェック）
-// ・コースから大きく外れている場合（GPS_MAX_MATCH_DIST_KM超）は信頼できないとみなしnullを返す（更新しない）
-function matchPositionToRoute(lat, lon, lastDist) {
+// ・トラックポイント（点）ではなく区間（線分）への垂線で判定する。
+//   点の間隔が粗いGPXでも、ルート上にいれば離れていると誤判定しない。
+// ・まず直前距離の±GPS_SEARCH_WINDOW_KM以内を優先探索する（往復ルート対策）。
+//   そこで見つからなければ全体を探索する。現在距離の入力が古いまま
+//   （しばらく更新していない・再起動直後で0のまま等）でも反応するようにするため。
+// ・GPS精度が悪い時は許容距離を少し広げる。
+// 戻り値: { dist, deviationKm } / 採用できない場合は null（bestDeviationKm付きオブジェクトを返す場合あり）
+function nearestOnRoute(lat, lon, minDist, maxDist) {
+  // 緯度経度を現在地中心の平面座標(km)に変換して線分への射影を計算する
+  const kx = 111.32 * Math.cos(lat * Math.PI / 180); // 経度1度あたりkm
+  const ky = 110.57;                                  // 緯度1度あたりkm
+  let best = null, bestDev = Infinity;
+  for (let i = 0; i < gpxTrackPoints.length - 1; i++) {
+    const a = gpxTrackPoints[i], b = gpxTrackPoints[i + 1];
+    if (b.dist < minDist || a.dist > maxDist) continue;
+    const ax = (a.lon - lon) * kx, ay = (a.lat - lat) * ky;
+    const bx = (b.lon - lon) * kx, by = (b.lat - lat) * ky;
+    const dx = bx - ax, dy = by - ay;
+    const len2 = dx * dx + dy * dy;
+    let t = len2 > 0 ? -(ax * dx + ay * dy) / len2 : 0;
+    t = Math.max(0, Math.min(1, t));
+    const px = ax + dx * t, py = ay + dy * t;
+    const dev = Math.sqrt(px * px + py * py);
+    if (dev < bestDev) {
+      bestDev = dev;
+      best = { dist: a.dist + (b.dist - a.dist) * t, deviationKm: dev };
+    }
+  }
+  return best;
+}
+
+function matchPositionToRoute(lat, lon, lastDist, accuracyM) {
   if (gpxTrackPoints.length === 0) return null;
-  let candidates = gpxTrackPoints;
+  const totalDist = gpxTrackPoints[gpxTrackPoints.length - 1].dist;
+  // GPS精度が悪い時は許容距離を広げる（最大600m）
+  const acceptKm = Math.max(GPS_MAX_MATCH_DIST_KM, Math.min(0.6, (accuracyM || 0) * 2 / 1000));
+
+  // 1) 直前距離の周辺を優先（往路/復路の取り違え防止）
   if (lastDist !== null && !isNaN(lastDist)) {
-    const windowed = gpxTrackPoints.filter(p => Math.abs(p.dist - lastDist) <= GPS_SEARCH_WINDOW_KM);
-    if (windowed.length > 0) candidates = windowed;
+    const near = nearestOnRoute(lat, lon, lastDist - GPS_SEARCH_WINDOW_KM, lastDist + GPS_SEARCH_WINDOW_KM);
+    if (near && near.deviationKm <= acceptKm) return near;
   }
-  let best = null, bestDist = Infinity;
-  for (let i = 0; i < candidates.length; i++) {
-    const p = candidates[i];
-    const d = calcHaversineDistance(lat, lon, p.lat, p.lon);
-    if (d < bestDist) { bestDist = d; best = p; }
-  }
-  if (!best || bestDist > GPS_MAX_MATCH_DIST_KM) return null;
-  return best.dist;
+  // 2) 全体を探索（現在距離の入力が古い・寄り道中でも拾えるように）
+  const whole = nearestOnRoute(lat, lon, 0, totalDist);
+  if (whole && whole.deviationKm <= Math.max(acceptKm, GPS_FAR_MATCH_DIST_KM)) return whole;
+  // 採用不可。ただし「どれくらい離れていたか」は呼び出し側で表示できるよう返す
+  return whole ? { dist: null, deviationKm: whole.deviationKm } : null;
 }
 
 function setGpsButtonState(state) {
@@ -426,7 +480,9 @@ function setGpsButtonState(state) {
   else if (state === "error") gpsTrackBtn.classList.add("error-flash");
 }
 
-// 📍ボタンを押した時だけ1回だけGPSを取得する（常時監視はしないため電池消耗を抑えられる）
+// 📍ボタンを押した時だけGPSを取得する（常時監視はしないため電池消耗を抑えられる）
+// 1回だけの取得だと粗い位置が返ることがあるため、数秒間だけ監視して
+// 精度の良い位置が取れたら確定する（最大10秒、取れなければ最良の位置を使う）。
 function fetchGpsDistanceOnce() {
   if (gpsIsFetching) return; // 取得中は多重実行しない
   if (gpxTrackPoints.length === 0) { alert("GPSで距離を取得するには、先にGPXファイルを読み込んでください。"); return; }
@@ -438,31 +494,57 @@ function fetchGpsDistanceOnce() {
   const seedDist = parseFloat(distance.value);
   const lastDistForMatching = isNaN(seedDist) ? gpsLastMatchedDist : seedDist;
 
-  navigator.geolocation.getCurrentPosition(
-    (pos) => {
-      const matchedDist = matchPositionToRoute(pos.coords.latitude, pos.coords.longitude, lastDistForMatching);
-      gpsIsFetching = false;
-      if (matchedDist === null) {
-        setGpsButtonState("error");
-        setTimeout(() => setGpsButtonState("idle"), 1500);
-        alert("現在地がルートから離れているため、距離を更新できませんでした。");
-        return;
-      }
-      gpsLastMatchedDist = matchedDist;
-      distance.value = matchedDist.toFixed(1);
-      persistInputs();
-      exitZoomView();
-      update(true);
-      setGpsButtonState("idle");
-    },
-    (err) => {
-      gpsIsFetching = false;
+  let bestPos = null;
+  let finished = false;
+  const startedAt = Date.now();
+
+  function finish(pos) {
+    if (finished) return;
+    finished = true;
+    navigator.geolocation.clearWatch(watchId);
+    clearTimeout(timerId);
+    gpsIsFetching = false;
+
+    if (!pos) {
       setGpsButtonState("error");
       setTimeout(() => setGpsButtonState("idle"), 1500);
       alert("GPS位置情報の取得に失敗しました。電波状況の良い場所で再度お試しください。");
+      return;
+    }
+    const matched = matchPositionToRoute(pos.coords.latitude, pos.coords.longitude, lastDistForMatching, pos.coords.accuracy);
+    if (!matched || matched.dist === null) {
+      setGpsButtonState("error");
+      setTimeout(() => setGpsButtonState("idle"), 1500);
+      const devText = matched ? "（ルートから約" + Math.round(matched.deviationKm * 1000) + "m離れています）" : "";
+      alert("現在地がルートから離れているため、距離を更新できませんでした。" + devText);
+      return;
+    }
+    gpsLastMatchedDist = matched.dist;
+    distance.value = matched.dist.toFixed(1);
+    persistInputs();
+    exitZoomView();
+    update(true);
+    setGpsButtonState("idle");
+  }
+
+  const watchId = navigator.geolocation.watchPosition(
+    (pos) => {
+      if (!bestPos || pos.coords.accuracy < bestPos.coords.accuracy) bestPos = pos;
+      const elapsedMs = Date.now() - startedAt;
+      // 精度25m以下なら即確定。50m以下で3秒経過でも確定（走行中は待たせない）
+      if (pos.coords.accuracy <= 25 || (pos.coords.accuracy <= 50 && elapsedMs >= 3000)) {
+        finish(bestPos);
+      }
     },
-    { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
+    (err) => {
+      // 途中でエラーになっても、既に位置が取れていればそれを使う
+      if (bestPos) finish(bestPos);
+      else if (err.code === err.PERMISSION_DENIED) finish(null);
+      // それ以外（一時的な取得失敗）はタイムアウトまで待つ
+    },
+    { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
   );
+  const timerId = setTimeout(() => finish(bestPos), 10000);
 }
 
 gpsTrackBtn.addEventListener("click", () => { fetchGpsDistanceOnce(); });
@@ -595,10 +677,10 @@ importFileInput.addEventListener("change", (e) => {
   reader.readAsText(file);
 });
 
-pcPrevBtn.addEventListener("click", () => { if (globalPCList.length === 0) return; if (pcDisplayIdx > 0) { isPcUserNavigating = true; pcDisplayIdx--; const brmVal = brm.value || "200,13.5"; const [targetDistance] = brmVal.split(",").map(Number); renderGraphScale(targetDistance); updateDisplayOnly(); } });
-pcNextBtn.addEventListener("click", () => { if (globalPCList.length === 0) return; if (pcDisplayIdx < globalPCList.length - 1) { isPcUserNavigating = true; pcDisplayIdx++; const brmVal = brm.value || "200,13.5"; const [targetDistance] = brmVal.split(",").map(Number); renderGraphScale(targetDistance); updateDisplayOnly(); } });
-shopPrevBtn.addEventListener("click", () => { if (globalShopList.length === 0) return; if (shopDisplayIdx > 0) { isShopUserNavigating = true; shopDisplayIdx--; const brmVal = brm.value || "200,13.5"; const [targetDistance] = brmVal.split(",").map(Number); renderGraphScale(targetDistance); updateDisplayOnly(); } });
-shopNextBtn.addEventListener("click", () => { if (globalShopList.length === 0) return; if (shopDisplayIdx < globalShopList.length - 1) { isShopUserNavigating = true; shopDisplayIdx++; const brmVal = brm.value || "200,13.5"; const [targetDistance] = brmVal.split(",").map(Number); renderGraphScale(targetDistance); updateDisplayOnly(); } });
+pcPrevBtn.addEventListener("click", () => { if (globalPCList.length === 0) return; if (pcDisplayIdx > 0) { isPcUserNavigating = true; pcDisplayIdx--; renderGraphScale(getCourseDistance()); updateDisplayOnly(); } });
+pcNextBtn.addEventListener("click", () => { if (globalPCList.length === 0) return; if (pcDisplayIdx < globalPCList.length - 1) { isPcUserNavigating = true; pcDisplayIdx++; renderGraphScale(getCourseDistance()); updateDisplayOnly(); } });
+shopPrevBtn.addEventListener("click", () => { if (globalShopList.length === 0) return; if (shopDisplayIdx > 0) { isShopUserNavigating = true; shopDisplayIdx--; renderGraphScale(getCourseDistance()); updateDisplayOnly(); } });
+shopNextBtn.addEventListener("click", () => { if (globalShopList.length === 0) return; if (shopDisplayIdx < globalShopList.length - 1) { isShopUserNavigating = true; shopDisplayIdx++; renderGraphScale(getCourseDistance()); updateDisplayOnly(); } });
 
 function formatArrivalDate(targetDate, startStr) {
   if (!startStr) return "--:--"; const start = new Date(startStr); const hrs = String(targetDate.getHours()).padStart(2, '0'); const mins = String(targetDate.getMinutes()).padStart(2, '0');
@@ -741,8 +823,7 @@ function createScalePoint(leftPct, label, className, topStyle, bottomStyle) {
 
 // 進捗バー（とその周辺）のタップで、全体表示→前2km+後38km(計40km)→前2km+後18km(計20km)→全体表示...の3段階を循環する
 function cycleZoomLevel() {
-  const brmVal = brm.value || "200,13.5";
-  const [targetDistance] = brmVal.split(",").map(Number);
+  const targetDistance = getCourseDistance();
   zoomLevel = (zoomLevel + 1) % 3;
   zoomPanOffsetKm = 0;
   if (zoomLevel !== 0) {
@@ -837,11 +918,10 @@ function persistInputs() {
 function update(isDistanceOrInputChanged = false) {
   const now = new Date(); document.getElementById("currentTime").innerText = String(now.getHours()).padStart(2, '0') + ":" + String(now.getMinutes()).padStart(2, '0') + ":" + String(now.getSeconds()).padStart(2, '0');
   const currentDist = parseFloat(distance.value) || 0; 
-  const brmVal = brm.value || "200,13.5";
-  const [targetDistance, limitHours] = brmVal.split(",").map(Number);
-  
   if (pcInput.value !== lastPcInputText) { globalPCList = parseTextList(pcInput.value, true); lastPcInputText = pcInput.value; }
   if (shopInput.value !== lastShopInputText) { globalShopList = parseTextList(shopInput.value, false); lastShopInputText = shopInput.value; }
+  const { limitHours } = getNominalBrm();
+  const targetDistance = getCourseDistance();
   const [viewStart, viewEnd] = getViewRange(targetDistance);
   let progressPct = (viewEnd > viewStart) ? Math.min(100, Math.max(0, ((currentDist - viewStart) / (viewEnd - viewStart)) * 100)) : 0; 
   graphBar.style.width = progressPct + "%";
@@ -855,6 +935,13 @@ function update(isDistanceOrInputChanged = false) {
   shopAutoTrackIdx = detectedShopIdx; if (isDistanceOrInputChanged || !isShopUserNavigating || shopDisplayIdx === -1 || shopDisplayIdx >= globalShopList.length) { if (isDistanceOrInputChanged) isShopUserNavigating = false; shopDisplayIdx = shopAutoTrackIdx; }
 
   renderGraphScale(targetDistance); updateDisplayOnly();
+  const actualInfoEl = document.getElementById("actualDistanceInfo");
+  if (actualInfoEl) {
+    const { nominalDistance } = getNominalBrm();
+    actualInfoEl.innerText = Math.abs(targetDistance - nominalDistance) >= 0.05
+      ? "実距離 " + targetDistance.toFixed(1) + "km で計算中"
+      : "";
+  }
   if (!startTime.value) return; let start = new Date(startTime.value);
   if (isNaN(start.getTime())) return;
   if (now < start) {
