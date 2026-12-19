@@ -288,130 +288,287 @@ graphScale.addEventListener("pointerup", (e) => {
   panPointerId = null;
 });
 graphScale.addEventListener("pointercancel", () => { panPointerId = null; });
-gpxFileInput.addEventListener("change", (e) => {
+// ===== ルートファイル（GPX / KML / KMZ）読み込み =====
+// 形式ごとのパーサーで [{lat, lon, ele}] とウェイポイント [{lat, lon, name}] に変換し、
+// applyImportedRoute() で共通処理（距離・獲得標高計算、PC/休憩リスト自動登録）を行う。
+
+function applyImportedRoute(rawPoints, waypoints, sourceLabel) {
+  if (!rawPoints || rawPoints.length < 2) {
+    alert(sourceLabel + "ファイル内にルート線データが見つかりませんでした。");
+    return false;
+  }
+
+  gpxTrackPoints = [];
+  let totalDist = 0;
+  let totalGain = 0;
+  const ELE_THRESHOLD = 1.5;
+  let lastCountedEle = null;
+
+  for (let i = 0; i < rawPoints.length; i++) {
+    const { lat, lon, ele } = rawPoints[i];
+    if (i === 0) {
+      lastCountedEle = ele;
+    } else {
+      const prev = gpxTrackPoints[i - 1];
+      totalDist += calcHaversineDistance(prev.lat, prev.lon, lat, lon);
+      const dEle = ele - lastCountedEle;
+      if (dEle >= ELE_THRESHOLD) {
+        totalGain += dEle;
+        lastCountedEle = ele;
+      } else if (dEle <= -ELE_THRESHOLD) {
+        lastCountedEle = ele;
+      }
+    }
+    gpxTrackPoints.push({ lat, lon, ele, dist: totalDist, gain: totalGain });
+  }
+  localStorage.setItem("gpxTrackPoints", JSON.stringify(gpxTrackPoints));
+
+  let pcTextLines = [];
+  let shopTextLines = [];
+
+  for (const wpt of waypoints) {
+    const name = wpt.name;
+    const nameLower = name.toLowerCase();
+
+    let minDist = Infinity;
+    let matchedPoint = gpxTrackPoints[0];
+    for (let j = 0; j < gpxTrackPoints.length; j++) {
+      const d = calcHaversineDistance(wpt.lat, wpt.lon, gpxTrackPoints[j].lat, gpxTrackPoints[j].lon);
+      if (d < minDist) { minDist = d; matchedPoint = gpxTrackPoints[j]; }
+    }
+
+    const ptDistStr = matchedPoint.dist.toFixed(1);
+
+    if (nameLower.includes("pc") || nameLower.includes("check") || nameLower.includes("チェック") || nameLower.includes("start") || nameLower.includes("goal") || nameLower.includes("finish") || nameLower.includes("通過")) {
+      let cleanName = name.replace(/^(pc\d*|通過チェック[①-⑳\d]*|start|goal|finish|チェック)\s*[\s ,，、_\-]/i, "").trim();
+      cleanName = cleanName.replace(/^(通過チェック[①-⑳\d]*|ｐｃ\d*)/i, "").trim();
+
+      let label = "PC";
+      if (nameLower.includes("start")) label = "START";
+      else if (nameLower.includes("goal") || nameLower.includes("finish")) label = "GOAL";
+      else if (nameLower.includes("通過") || nameLower.includes("check")) label = "通過チェック";
+
+      pcTextLines.push({ d: matchedPoint.dist, text: `${label}, ${cleanName}, ${ptDistStr}km` });
+    } else {
+      shopTextLines.push({ d: matchedPoint.dist, text: `${name}, ${ptDistStr}` });
+    }
+  }
+
+  pcTextLines.sort((a, b) => a.d - b.d);
+  shopTextLines.sort((a, b) => a.d - b.d);
+
+  let pcIdx = 1;
+  let chkIdx = 1;
+  const formattedPcLines = pcTextLines.map(item => {
+    let t = item.text;
+    if (t.startsWith("PC,")) { t = t.replace("PC,", `PC${pcIdx},`); pcIdx++; }
+    else if (t.startsWith("通過チェック,")) { t = t.replace("通過チェック,", `通過チェック${circleNumbers[chkIdx - 1] || chkIdx},`); chkIdx++; }
+    return t;
+  });
+
+  if (formattedPcLines.length > 0) pcInput.value = formattedPcLines.join("\n");
+  if (shopTextLines.length > 0) shopInput.value = shopTextLines.map(item => item.text).join("\n");
+
+  const finalRouteDist = Math.ceil(totalDist);
+  if (finalRouteDist > 50) {
+    let matchedBrmVal = "200,13.5";
+    if (finalRouteDist > 550) matchedBrmVal = "600,40";
+    else if (finalRouteDist > 350) matchedBrmVal = "400,27";
+    else if (finalRouteDist > 250) matchedBrmVal = "300,20";
+    brm.value = matchedBrmVal;
+  }
+
+  isPcUserNavigating = false;
+  isShopUserNavigating = false;
+  gpsLastMatchedDist = null;
+  persistInputs();
+  update(true);
+
+  const hasElevation = rawPoints.some(p => p.ele !== 0);
+  alert(`${sourceLabel}データの解析に成功しました！\n総距離: ${totalDist.toFixed(1)}km\n総獲得標高: ${Math.round(totalGain)}m${hasElevation ? "" : "（標高データなし）"}\nチェックポイントを自動登録しました。`);
+  return true;
+}
+
+function parseGpxText(text) {
+  const xmlDoc = new DOMParser().parseFromString(text, "text/xml");
+  const trkpts = xmlDoc.getElementsByTagName("trkpt");
+  const rawPoints = [];
+  for (let i = 0; i < trkpts.length; i++) {
+    const eleEl = trkpts[i].getElementsByTagName("ele")[0];
+    rawPoints.push({
+      lat: parseFloat(trkpts[i].getAttribute("lat")),
+      lon: parseFloat(trkpts[i].getAttribute("lon")),
+      ele: eleEl ? parseFloat(eleEl.textContent) : 0
+    });
+  }
+  const waypoints = [];
+  const wpts = xmlDoc.getElementsByTagName("wpt");
+  for (let i = 0; i < wpts.length; i++) {
+    const nameEl = wpts[i].getElementsByTagName("name")[0];
+    waypoints.push({
+      lat: parseFloat(wpts[i].getAttribute("lat")),
+      lon: parseFloat(wpts[i].getAttribute("lon")),
+      name: nameEl ? nameEl.textContent.trim() : `Point ${i + 1}`
+    });
+  }
+  return { rawPoints, waypoints };
+}
+
+// KMLの coordinates 文字列（"経度,緯度,標高 経度,緯度,標高 ..."）をパース
+function parseKmlCoordinates(text) {
+  const points = [];
+  for (const tuple of text.trim().split(/\s+/)) {
+    const parts = tuple.split(",").map(Number);
+    if (parts.length >= 2 && !isNaN(parts[0]) && !isNaN(parts[1])) {
+      points.push({ lon: parts[0], lat: parts[1], ele: parts[2] || 0 });
+    }
+  }
+  return points;
+}
+
+function parseKmlText(text) {
+  const xmlDoc = new DOMParser().parseFromString(text, "text/xml");
+  const placemarks = xmlDoc.getElementsByTagName("Placemark");
+  const lineSegments = [];
+  const waypoints = [];
+
+  for (let i = 0; i < placemarks.length; i++) {
+    const pm = placemarks[i];
+    const nameEl = pm.getElementsByTagName("name")[0];
+    const name = nameEl ? nameEl.textContent.trim() : "";
+
+    // ルート線（LineString / gx:Track）
+    const lineStrings = pm.getElementsByTagName("LineString");
+    for (let j = 0; j < lineStrings.length; j++) {
+      const coordEl = lineStrings[j].getElementsByTagName("coordinates")[0];
+      if (coordEl) {
+        const pts = parseKmlCoordinates(coordEl.textContent);
+        if (pts.length >= 2) lineSegments.push(pts);
+      }
+    }
+    const gxCoords = pm.getElementsByTagNameNS("*", "coord");
+    if (gxCoords.length >= 2) {
+      const pts = [];
+      for (let j = 0; j < gxCoords.length; j++) {
+        const parts = gxCoords[j].textContent.trim().split(/\s+/).map(Number);
+        if (parts.length >= 2) pts.push({ lon: parts[0], lat: parts[1], ele: parts[2] || 0 });
+      }
+      if (pts.length >= 2) lineSegments.push(pts);
+    }
+
+    // ポイント（PC・休憩スポット候補）。ルート線を持つPlacemarkの名前は地点名ではないので除く
+    const pointEls = pm.getElementsByTagName("Point");
+    if (pointEls.length > 0 && lineStrings.length === 0 && gxCoords.length === 0 && name) {
+      const coordEl = pointEls[0].getElementsByTagName("coordinates")[0];
+      if (coordEl) {
+        const pts = parseKmlCoordinates(coordEl.textContent);
+        if (pts.length > 0) waypoints.push({ lat: pts[0].lat, lon: pts[0].lon, name });
+      }
+    }
+  }
+
+  // 線が複数に分かれている場合は、端点の近い順につないで1本のルートにする
+  let rawPoints = [];
+  if (lineSegments.length > 0) {
+    lineSegments.sort((a, b) => b.length - a.length);
+    rawPoints = lineSegments.shift().slice();
+    while (lineSegments.length > 0) {
+      const tail = rawPoints[rawPoints.length - 1];
+      let bestIdx = -1, bestDist = Infinity, bestReversed = false;
+      lineSegments.forEach((seg, idx) => {
+        const dStart = calcHaversineDistance(tail.lat, tail.lon, seg[0].lat, seg[0].lon);
+        const dEnd = calcHaversineDistance(tail.lat, tail.lon, seg[seg.length - 1].lat, seg[seg.length - 1].lon);
+        if (dStart < bestDist) { bestDist = dStart; bestIdx = idx; bestReversed = false; }
+        if (dEnd < bestDist) { bestDist = dEnd; bestIdx = idx; bestReversed = true; }
+      });
+      const seg = lineSegments.splice(bestIdx, 1)[0];
+      const ordered = bestReversed ? seg.slice().reverse() : seg;
+      // 継ぎ目の重複点は除く
+      const startAt = bestDist < 0.01 ? 1 : 0;
+      rawPoints = rawPoints.concat(ordered.slice(startAt));
+    }
+  }
+
+  return { rawPoints, waypoints };
+}
+
+// KMZ（ZIP）から doc.kml を取り出す。外部ライブラリなしでZIPを直接読む。
+async function extractKmlFromKmz(arrayBuffer) {
+  const view = new DataView(arrayBuffer);
+  const bytes = new Uint8Array(arrayBuffer);
+
+  // End of Central Directory を末尾から探す
+  let eocd = -1;
+  for (let i = bytes.length - 22; i >= Math.max(0, bytes.length - 22 - 65536); i--) {
+    if (view.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+  }
+  if (eocd < 0) throw new Error("KMZ(ZIP)形式として読み取れませんでした");
+
+  const entryCount = view.getUint16(eocd + 10, true);
+  let offset = view.getUint32(eocd + 16, true);
+  const decoder = new TextDecoder("utf-8");
+  let target = null;
+
+  for (let i = 0; i < entryCount; i++) {
+    if (view.getUint32(offset, true) !== 0x02014b50) break;
+    const method = view.getUint16(offset + 10, true);
+    const compressedSize = view.getUint32(offset + 20, true);
+    const nameLen = view.getUint16(offset + 28, true);
+    const extraLen = view.getUint16(offset + 30, true);
+    const commentLen = view.getUint16(offset + 32, true);
+    const localOffset = view.getUint32(offset + 42, true);
+    const name = decoder.decode(bytes.subarray(offset + 46, offset + 46 + nameLen));
+    if (/\.kml$/i.test(name)) {
+      const entry = { name, method, compressedSize, localOffset };
+      if (/(^|\/)doc\.kml$/i.test(name)) { target = entry; break; }
+      if (!target) target = entry;
+    }
+    offset += 46 + nameLen + extraLen + commentLen;
+  }
+  if (!target) throw new Error("KMZ内にKMLファイルが見つかりませんでした");
+
+  // ローカルヘッダーを読み飛ばしてデータ本体へ
+  const lo = target.localOffset;
+  if (view.getUint32(lo, true) !== 0x04034b50) throw new Error("KMZの内部構造が壊れています");
+  const localNameLen = view.getUint16(lo + 26, true);
+  const localExtraLen = view.getUint16(lo + 28, true);
+  const dataStart = lo + 30 + localNameLen + localExtraLen;
+  const compressed = bytes.subarray(dataStart, dataStart + target.compressedSize);
+
+  if (target.method === 0) {
+    return decoder.decode(compressed);
+  }
+  if (target.method === 8) {
+    if (typeof DecompressionStream === "undefined") {
+      throw new Error("この端末・ブラウザはKMZの解凍に対応していません。KMLに展開してから読み込んでください");
+    }
+    const stream = new Blob([compressed]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+    return await new Response(stream).text();
+  }
+  throw new Error("未対応の圧縮形式のKMZです（method=" + target.method + "）");
+}
+
+gpxFileInput.addEventListener("change", async (e) => {
   const file = e.target.files[0];
   if (!file) return;
-  const reader = new FileReader();
-  reader.onload = (evt) => {
-    try {
-      const parser = new DOMParser();
-      const xmlDoc = parser.parseFromString(evt.target.result, "text/xml");
-      
-      const trkpts = xmlDoc.getElementsByTagName("trkpt");
-      if (trkpts.length === 0) { alert("GPXファイル内にトラックデータ(ルート線)が見つかりませんでした。"); return; }
-      
-      gpxTrackPoints = [];
-      let totalDist = 0;
-      let totalGain = 0;
-      
-      const ELE_THRESHOLD = 1.5; 
-      let lastCountedEle = null; 
-      
-      function calcDistance(lat1, lon1, lat2, lon2) {
-        const R = 6371;
-        const dLat = (lat2 - lat1) * Math.PI / 180;
-        const dLon = (lon2 - lon1) * Math.PI / 180;
-        const a = Math.sin(dLat/2) * Math.sin(dLat/2) + Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) * Math.sin(dLon/2) * Math.sin(dLon/2);
-        return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
-      }
-      
-      for (let i = 0; i < trkpts.length; i++) {
-        const lat = parseFloat(trkpts[i].getAttribute("lat"));
-        const lon = parseFloat(trkpts[i].getAttribute("lon"));
-        const eleEl = trkpts[i].getElementsByTagName("ele")[0];
-        const ele = eleEl ? parseFloat(eleEl.textContent) : 0;
-        
-        if (i === 0) {
-          lastCountedEle = ele;
-        } else {
-          const prev = gpxTrackPoints[i - 1];
-          const d = calcDistance(prev.lat, prev.lon, lat, lon);
-          totalDist += d;
-          
-          const dEle = ele - lastCountedEle;
-          if (dEle >= ELE_THRESHOLD) {
-            totalGain += dEle;
-            lastCountedEle = ele; 
-          } else if (dEle <= -ELE_THRESHOLD) {
-            lastCountedEle = ele;
-          }
-        }
-        gpxTrackPoints.push({ lat, lon, ele, dist: totalDist, gain: totalGain });
-      }
-      localStorage.setItem("gpxTrackPoints", JSON.stringify(gpxTrackPoints));
-
-      const wpts = xmlDoc.getElementsByTagName("wpt");
-      let pcTextLines = [];
-      let shopTextLines = [];
-      
-      for (let i = 0; i < wpts.length; i++) {
-        const wLat = parseFloat(wpts[i].getAttribute("lat"));
-        const wLon = parseFloat(wpts[i].getAttribute("lon"));
-        const nameEl = wpts[i].getElementsByTagName("name")[0];
-        const name = nameEl ? nameEl.textContent.trim() : `Point ${i+1}`;
-        const nameLower = name.toLowerCase();
-        
-        let minDist = Infinity;
-        let matchedPoint = gpxTrackPoints[0];
-        for (let j = 0; j < gpxTrackPoints.length; j++) {
-          const d = calcDistance(wLat, wLon, gpxTrackPoints[j].lat, gpxTrackPoints[j].lon);
-          if (d < minDist) { minDist = d; matchedPoint = gpxTrackPoints[j]; }
-        }
-        
-        const ptDistStr = matchedPoint.dist.toFixed(1);
-        
-        if (nameLower.includes("pc") || nameLower.includes("check") || nameLower.includes("チェック") || nameLower.includes("start") || nameLower.includes("goal") || nameLower.includes("finish") || nameLower.includes("通過")) {
-          let cleanName = name.replace(/^(pc\d*|通過チェック[①-⑳\d]*|start|goal|finish|チェック)\s*[\s ,，、_\-]/i, "").trim();
-          cleanName = cleanName.replace(/^(通過チェック[①-⑳\d]*|ｐｃ\d*)/i, "").trim();
-          
-          let label = "PC";
-          if (nameLower.includes("start")) label = "START";
-          else if (nameLower.includes("goal") || nameLower.includes("finish")) label = "GOAL";
-          else if (nameLower.includes("通過") || nameLower.includes("check")) label = "通過チェック";
-          
-          pcTextLines.push({ d: matchedPoint.dist, text: `${label}, ${cleanName}, ${ptDistStr}km` });
-        } else {
-          shopTextLines.push({ d: matchedPoint.dist, text: `${name}, ${ptDistStr}` });
-        }
-      }
-      
-      pcTextLines.sort((a,b) => a.d - b.d);
-      shopTextLines.sort((a,b) => a.d - b.d);
-      
-      let pcIdx = 1;
-      let chkIdx = 1;
-      const formattedPcLines = pcTextLines.map(item => {
-        let t = item.text;
-        if (t.startsWith("PC,")) { t = t.replace("PC,", `PC${pcIdx},`); pcIdx++; }
-        else if (t.startsWith("通過チェック,")) { t = t.replace("通過チェック,", `通過チェック${circleNumbers[chkIdx-1]||chkIdx},`); chkIdx++; }
-        return t;
-      });
-
-      if (formattedPcLines.length > 0) pcInput.value = formattedPcLines.join("\n");
-      if (shopTextLines.length > 0) shopInput.value = shopTextLines.map(item => item.text).join("\n");
-      
-      const finalRouteDist = Math.ceil(totalDist);
-      if (finalRouteDist > 50) {
-        let matchedBrmVal = "200,13.5";
-        if (finalRouteDist > 550) matchedBrmVal = "600,40";
-        else if (finalRouteDist > 350) matchedBrmVal = "400,27";
-        else if (finalRouteDist > 250) matchedBrmVal = "300,20";
-        brm.value = matchedBrmVal;
-      }
-      
-      isPcUserNavigating = false;
-      isShopUserNavigating = false;
-      gpsLastMatchedDist = null;
-      persistInputs();
-      update(true);
-      alert(`GPXデータの解析に成功しました！\n総距離: ${totalDist.toFixed(1)}km\n総獲得標高: ${Math.round(totalGain)}m\nチェックポイントを自動登録しました。`);
-    } catch(err) {
-      alert("GPXファイルの解析中にエラーが発生しました。");
-    } finally {
-      gpxFileInput.value = "";
+  try {
+    const lowerName = file.name.toLowerCase();
+    if (lowerName.endsWith(".kmz")) {
+      const kmlText = await extractKmlFromKmz(await file.arrayBuffer());
+      const { rawPoints, waypoints } = parseKmlText(kmlText);
+      applyImportedRoute(rawPoints, waypoints, "KMZ");
+    } else if (lowerName.endsWith(".kml")) {
+      const { rawPoints, waypoints } = parseKmlText(await file.text());
+      applyImportedRoute(rawPoints, waypoints, "KML");
+    } else {
+      const { rawPoints, waypoints } = parseGpxText(await file.text());
+      applyImportedRoute(rawPoints, waypoints, "GPX");
     }
-  };
-  reader.readAsText(file);
+  } catch (err) {
+    alert("ファイルの解析中にエラーが発生しました。\n" + (err && err.message ? err.message : ""));
+  } finally {
+    gpxFileInput.value = "";
+  }
 });
 
 // 2点間の距離(km)を計算（ハーバサイン公式）

@@ -57,8 +57,8 @@
         <div class="menu-section-block">
           <div class="label-toggle-wrapper" style="gap: 8px;">
             <div style="flex: 1;">
-              <button type="button" class="btn-save" id="gpxBtn" style="width: 100%; background: #2563eb; box-shadow: 0 2px 6px rgba(37,99,235,0.3); padding: 6px 4px; font-size: 12px;">🗺️ GPX読み込み</button>
-              <input type="file" id="gpxFileInput" accept=".gpx" style="display:none;">
+              <button type="button" class="btn-save" id="gpxBtn" style="width: 100%; background: #2563eb; box-shadow: 0 2px 6px rgba(37,99,235,0.3); padding: 6px 4px; font-size: 12px;">🗺️ GPX/KMZ読み込み</button>
+              <input type="file" id="gpxFileInput" accept=".gpx,.kml,.kmz" style="display:none;">
             </div>
             <div style="flex: 1; display: flex; justify-content: space-between; align-items: center; border-left: 1px solid #334155; padding-left: 8px;">
               <label class="menu-label-inline" style="color: #00ffaa; font-size: 11px;">🏪 コンビニ検索<br>の有効化</label>
@@ -137,7 +137,7 @@ PC2, 山城大橋, 68.0km"></textarea>
       <div class="modal-body">
         <h4>1. 事前準備 (☰ メメニュー)</h4>
         <ul>
-          <li><strong>🗺️ GPX読み込み:</strong> Ride with RWGPS等で作ったGPX（チェックポイント情報付き）を読み込ませると、①公式リスト・距離・獲得標高がすべて自動計算されて一括セットされます。詳しい使い方は次の「2. GPX読み込みについて」をご覧ください。</li>
+          <li><strong>🗺️ GPX/KMZ読み込み:</strong> Ride with RWGPS等で作ったGPX（チェックポイント情報付き）を読み込ませると、①公式リスト・距離・獲得標高がすべて自動計算されて一括セットされます。詳しい使い方は次の「2. GPX読み込みについて」をご覧ください。</li>
           <li><strong>BRM設定:</strong> 距離と制限時間枠を選びます。残り距離・完走予想・貯金時間は、公称距離ではなくコース実距離（GPX総距離、無ければPCリストのGOAL距離）で計算されます。実距離が公称と違う場合は、BRM設定の下に「実距離 ○○km で計算中」と表示されます。</li>
           <li><strong>START日時:</strong> 出発時刻を正確に入力します。</li>
           <li><strong>① 公式PCリスト:</strong> 「PC1, 地点名, 距離km」で改行入力。</li>
@@ -147,7 +147,7 @@ PC2, 山城大橋, 68.0km"></textarea>
 
         <h4>2. GPX読み込みについて</h4>
         <ul>
-          <li><strong>対応ファイル:</strong> 拡張子<strong>.gpx</strong>のファイルに対応しています（RWGPS、Ride with GPS、Garminコネクト等からエクスポートしたファイルなど）。</li>
+          <li><strong>対応ファイル:</strong> 拡張子<strong>.gpx</strong>（RWGPS、Garminコネクト等からエクスポートしたファイル）と、Googleマイマップ等の<strong>.kmz / .kml</strong>に対応しています。KMZ/KMLのポイント名にPC・通過チェック等が含まれていれば①公式リストへ、それ以外は②休憩スポットへ自動分類されます。マイマップ由来のデータは標高が無い場合があり、その場合は獲得標高0mとして扱われます。</li>
           <li><strong>読み込み方法:</strong> ☰メニュー内の「🗺️ GPX読み込み」ボタンをタップし、端末に保存されているGPXファイルを選択します。</li>
           <li><strong>自動で取得される情報:</strong>
             <ul>
