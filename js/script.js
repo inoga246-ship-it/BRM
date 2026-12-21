@@ -731,13 +731,18 @@ function applyImportedRoute(rawPoints, waypoints, sourceLabel) {
 
     const ptDistStr = matchedPoint.dist.toFixed(1);
 
-    if (nameLower.includes("pc") || nameLower.includes("check") || nameLower.includes("チェック") || nameLower.includes("start") || nameLower.includes("goal") || nameLower.includes("finish") || nameLower.includes("通過")) {
-      let cleanName = name.replace(/^(pc\d*|通過チェック[①-⑳\d]*|start|goal|finish|チェック)\s*[\s ,，、_\-]/i, "").trim();
+    // Googleマップが自動で付ける出発地・目的地はSTART/FINISHと重複するので除外
+    if (name.includes("出発地") || name.includes("目的地")) continue;
+
+    const photoMatch = name.match(/^(?:photo|フォト|写真)\s*(\d*)/i);
+    if (nameLower.includes("pc") || nameLower.includes("check") || nameLower.includes("チェック") || nameLower.includes("start") || nameLower.includes("goal") || nameLower.includes("finish") || nameLower.includes("通過") || photoMatch) {
+      let cleanName = name.replace(/^(pc\d*|photo\d*|フォト\d*|写真\d*|通過チェック[①-⑳\d]*|start|goal|finish|チェック)\s*[\s ,，、_\-]/i, "").trim();
       cleanName = cleanName.replace(/^(通過チェック[①-⑳\d]*|ｐｃ\d*)/i, "").trim();
 
       let label = "PC";
       if (nameLower.includes("start")) label = "START";
       else if (nameLower.includes("goal") || nameLower.includes("finish")) label = "GOAL";
+      else if (photoMatch) label = "Photo" + (photoMatch[1] || "");
       else if (nameLower.includes("通過") || nameLower.includes("check")) label = "通過チェック";
 
       pcTextLines.push({ d: matchedPoint.dist, text: `${label}, ${cleanName}, ${ptDistStr}km` });
